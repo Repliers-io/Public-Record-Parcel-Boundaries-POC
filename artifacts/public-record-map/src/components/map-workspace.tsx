@@ -186,7 +186,7 @@ export default function MapWorkspace() {
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
-  const [renderer, setRenderer] = useState<'maplibre' | 'leaflet'>('maplibre');
+  const [renderer, setRenderer] = useState<'maplibre' | 'leaflet'>('leaflet');
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<Parcel | null>(null);
   const [search, setSearch] = useState('');
@@ -322,13 +322,16 @@ export default function MapWorkspace() {
       mapContainer.current.className = 'absolute inset-0';
       const map = L.map(mapContainer.current, { zoomControl: false }).setView([DEFAULT_VIEWPORT.lat, DEFAULT_VIEWPORT.lng], DEFAULT_VIEWPORT.zoom);
       L.control.zoom({ position: 'topright' }).addTo(map);
-      const tileUrl = mapboxToken
-        ? `https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(mapboxToken)}`
-        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-      L.tileLayer(tileUrl, {
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 20,
-        attribution: mapboxToken ? '© Mapbox © OpenStreetMap' : '© OpenStreetMap contributors',
+        attribution: '© OpenStreetMap contributors',
       }).addTo(map);
+      if (mapboxToken) {
+        L.tileLayer(
+          `https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(mapboxToken)}`,
+          { maxZoom: 20, attribution: '© Mapbox © OpenStreetMap' },
+        ).addTo(map);
+      }
       map.on('moveend', () => {
         const bounds = map.getBounds();
         const center = map.getCenter();

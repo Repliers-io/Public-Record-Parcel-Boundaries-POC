@@ -1,0 +1,1 @@
+- [Map renderer compatibility](map-renderer-compatibility.md) — Replit preview map must not require WebGL to show usable geographic tiles.
