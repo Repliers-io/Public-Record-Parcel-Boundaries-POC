@@ -363,7 +363,7 @@ export default function MapWorkspace() {
       </header>
 
       <div className="relative min-h-0 flex-1">
-        {!token ? <div className="absolute inset-0 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map connection needed</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">Add <code className="rounded bg-[#e9e2d5] px-1.5 py-0.5 font-mono text-xs">VITE_MAPBOX_ACCESS_TOKEN</code> to load the Atlanta basemap.</p></div></div> : mapError ? <MapFallback listings={listings} parcels={parcels} occupiedParcelIds={occupiedParcelIds} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} /> : <><div ref={mapContainer} className="absolute inset-0" data-testid="map-container" /><div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" /></>}
+        {!token ? <div className="absolute inset-0 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map connection needed</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">Add <code className="rounded bg-[#e9e2d5] px-1.5 py-0.5 font-mono text-xs">VITE_MAPBOX_ACCESS_TOKEN</code> to load the Atlanta basemap.</p></div></div> : mapError ? <MapFallback token={token} listings={listings} parcels={parcels} occupiedParcelIds={occupiedParcelIds} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} /> : <><div ref={mapContainer} className="absolute inset-0" data-testid="map-container" /><div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" /></>}
         {token && !mapReady && <MapSkeleton />}
 
         <div className="absolute left-5 top-5 z-10 w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
@@ -392,11 +392,13 @@ export default function MapWorkspace() {
   </main>;
 }
 
-function MapFallback({ listings, parcels, occupiedParcelIds, onSelectListing }: { listings: Listing[]; parcels: Parcel[]; occupiedParcelIds: Set<string>; onSelectListing: (listing: Listing) => void }) {
+function MapFallback({ token, listings, parcels, occupiedParcelIds, onSelectListing }: { token: string; listings: Listing[]; parcels: Parcel[]; occupiedParcelIds: Set<string>; onSelectListing: (listing: Listing) => void }) {
   const x = (lng: number) => `${Math.max(5, Math.min(95, ((lng + 84.57) / 0.35) * 100))}%`;
   const y = (lat: number) => `${Math.max(8, Math.min(92, (1 - (lat - 33.62) / 0.27) * 100))}%`;
+  const staticMapUrl = `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/-84.388,33.749,10.6,0/1280x900@2x?access_token=${encodeURIComponent(token)}`;
   return <div className="absolute inset-0 overflow-hidden bg-[#dfe7df]" data-testid="map-fallback">
-    <div className="absolute inset-0 opacity-45" style={{ backgroundImage: 'linear-gradient(28deg, transparent 48%, #b5c5bc 49%, transparent 50%), linear-gradient(117deg, transparent 48%, #c1cdc1 49%, transparent 50%)', backgroundSize: '190px 150px, 240px 190px' }} />
+    <img src={staticMapUrl} alt="Map of Atlanta" className="absolute inset-0 h-full w-full object-cover" />
+    <div className="absolute inset-0 bg-[#dfe7df]/25 mix-blend-multiply" />
     <div className="absolute left-[8%] top-[42%] h-20 w-[70%] rotate-[-8deg] rounded-full border-[13px] border-[#b9cbc0]/70" />
     <div className="absolute right-[14%] top-[14%] h-40 w-48 rotate-[18deg] rounded-[45%] border-[10px] border-[#c5d3c8]/80" />
     <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" />
