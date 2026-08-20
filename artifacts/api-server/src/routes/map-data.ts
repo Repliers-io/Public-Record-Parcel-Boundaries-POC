@@ -6,7 +6,7 @@ const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 16;
 const PARCEL_PAGE_SIZE = 100;
 const PARCEL_PAGE_COUNT = 5;
-const PARCEL_MAX_PAGE_COUNT = 15;
+const PARCEL_MAX_PAGE_COUNT = 100;
 const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
@@ -55,8 +55,8 @@ function geometryBounds(source: unknown): Bounds | null {
   };
 }
 
-function parcelsReachMapBounds(parcels: unknown[], mapBounds: Bounds): boolean {
-  const parcelBounds = parcels.reduce<Bounds | null>((combined, parcel) => {
+function combinedParcelBounds(parcels: unknown[]): Bounds | null {
+  return parcels.reduce<Bounds | null>((combined, parcel) => {
     if (!parcel || typeof parcel !== "object") return combined;
     const map = (parcel as Record<string, unknown>).map;
     const boundary = map && typeof map === "object"
@@ -72,7 +72,10 @@ function parcelsReachMapBounds(parcels: unknown[], mapBounds: Bounds): boolean {
       north: Math.max(combined.north, bounds.north),
     };
   }, null);
+}
 
+function parcelsReachMapBounds(parcels: unknown[], mapBounds: Bounds): boolean {
+  const parcelBounds = combinedParcelBounds(parcels);
   return Boolean(
     parcelBounds &&
     parcelBounds.west <= mapBounds.west &&
@@ -115,21 +118,20 @@ async function fetchParcelPages({
     Array.from({ length: PARCEL_PAGE_COUNT }, (_, index) => fetchPage(index + 1)),
   );
   const parcels = initialPages.flatMap((page) => unwrapCollection(page, "locations"));
-  const lastInitialPage = unwrapCollection(initialPages[initialPages.length - 1], "locations");
 
-  if (parcelsReachMapBounds(parcels, mapBounds) || lastInitialPage.length < PARCEL_PAGE_SIZE) {
+  if (parcelsReachMapBounds(parcels, mapBounds)) {
     return dedupeParcels(parcels);
   }
 
   for (let pageNum = PARCEL_PAGE_COUNT + 1; pageNum <= PARCEL_MAX_PAGE_COUNT; pageNum += 1) {
     const page = unwrapCollection(await fetchPage(pageNum), "locations");
+    const uniqueCountBeforePage = dedupeParcels(parcels).length;
     parcels.push(...page);
     if (
       parcelsReachMapBounds(parcels, mapBounds) ||
-      page.length < PARCEL_PAGE_SIZE
-    ) {
-      break;
-    }
+      page.length === 0 ||
+      dedupeParcels(parcels).length === uniqueCountBeforePage
+    ) break;
   }
 
   return dedupeParcels(parcels);
