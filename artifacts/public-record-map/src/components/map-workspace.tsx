@@ -52,6 +52,21 @@ type Parcel = {
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
 
+const zoomViewport = (current: Viewport, delta: number): Viewport => {
+  const zoom = Math.max(8, Math.min(18, Number((current.zoom + delta).toFixed(1))));
+  const scale = 2 ** (current.zoom - zoom);
+  const lngSpan = (current.east - current.west) * scale;
+  const latSpan = (current.north - current.south) * scale;
+  return {
+    ...current,
+    zoom,
+    west: current.lng - lngSpan / 2,
+    east: current.lng + lngSpan / 2,
+    south: current.lat - latSpan / 2,
+    north: current.lat + latSpan / 2,
+  };
+};
+
 const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): string => {
   for (const path of paths) {
     const value = path.split('.').reduce<unknown>((acc, key) => (acc && typeof acc === 'object' ? (acc as AnyRecord)[key] : undefined), source);
@@ -66,12 +81,17 @@ const numberFrom = (source: AnyRecord, paths: string[]): number | undefined => {
 };
 
 const pointFrom = (source: AnyRecord): Point | null => {
-  const lng = numberFrom(source, ['longitude', 'lng', 'lon', 'coordinates.0', 'geo.coordinates.0', 'location.longitude', 'location.geo.coordinates.0', 'address.longitude']);
-  const lat = numberFrom(source, ['latitude', 'lat', 'coordinates.1', 'geo.coordinates.1', 'location.latitude', 'location.geo.coordinates.1', 'address.latitude']);
+  const lng = numberFrom(source, ['longitude', 'lng', 'lon', 'map.longitude', 'coordinates.0', 'geo.coordinates.0', 'location.longitude', 'location.geo.coordinates.0', 'address.longitude']);
+  const lat = numberFrom(source, ['latitude', 'lat', 'map.latitude', 'coordinates.1', 'geo.coordinates.1', 'location.latitude', 'location.geo.coordinates.1', 'address.latitude']);
   return lng !== undefined && lat !== undefined && Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? { lng, lat } : null;
 };
 
 const geometryFrom = (source: AnyRecord): ParcelGeometry | null => {
+  const map = source.map as AnyRecord | undefined;
+  if (map && Array.isArray(map.boundary)) {
+    const geometryType = map.geometryType === 'Polygon' ? 'Polygon' : 'MultiPolygon';
+    return { type: geometryType, coordinates: map.boundary } as ParcelGeometry;
+  }
   const candidates = ['geometry', 'geojson', 'geoJson', 'polygon', 'location.geometry', 'location.geojson', 'location.geoJson', 'location.polygon'];
   for (const path of candidates) {
     const value = path.split('.').reduce<unknown>((acc, key) => (acc && typeof acc === 'object' ? (acc as AnyRecord)[key] : undefined), source);
@@ -113,7 +133,7 @@ const normalizeParcels = (items: unknown[]): Parcel[] => items.flatMap((item, in
   if (!geometry || (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon')) return [];
   const feature = { type: 'Feature', geometry, properties: {} } as ParcelFeature;
   return [{
-    id: read(raw, ['id', 'parcelId', 'apn', 'parcelNumber', 'taxId'], `parcel-${index}`),
+    id: read(raw, ['locationId', 'id', 'parcelId', 'apn', 'parcelNumber', 'taxId'], `parcel-${index}`),
     feature,
     address: read(raw, ['address', 'address.full', 'siteAddress', 'location.address'], 'Address not recorded'),
     acreage: read(raw, ['acreage', 'acres', 'lotSize'], '—'),
@@ -212,6 +232,12 @@ export default function MapWorkspace() {
 
   useEffect(() => {
     if (!mapContainer.current || !token) return;
+    const canvas = document.createElement('canvas');
+    if (!canvas.getContext('webgl2') && !canvas.getContext('webgl')) {
+      setMapError(true);
+      setMapReady(true);
+      return;
+    }
     mapboxgl.accessToken = token;
     let map: MapboxMap;
     try {
@@ -363,7 +389,7 @@ export default function MapWorkspace() {
       </header>
 
       <div className="relative min-h-0 flex-1">
-        {!token ? <div className="absolute inset-0 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map connection needed</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">Add <code className="rounded bg-[#e9e2d5] px-1.5 py-0.5 font-mono text-xs">VITE_MAPBOX_ACCESS_TOKEN</code> to load the Atlanta basemap.</p></div></div> : mapError ? <MapFallback token={token} listings={listings} parcels={parcels} occupiedParcelIds={occupiedParcelIds} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} /> : <><div ref={mapContainer} className="absolute inset-0" data-testid="map-container" /><div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" /></>}
+        {!token ? <div className="absolute inset-0 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map connection needed</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">Add <code className="rounded bg-[#e9e2d5] px-1.5 py-0.5 font-mono text-xs">VITE_MAPBOX_ACCESS_TOKEN</code> to load the Atlanta basemap.</p></div></div> : mapError ? <MapFallback token={token} viewport={viewport} listings={listings} parcels={parcels} occupiedParcelIds={occupiedParcelIds} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} /> : <><div ref={mapContainer} className="absolute inset-0" data-testid="map-container" /><div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" /></>}
         {token && !mapReady && <MapSkeleton />}
 
         <div className="absolute left-5 top-5 z-10 w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
@@ -379,6 +405,10 @@ export default function MapWorkspace() {
           <div className="mb-2 flex items-center justify-between gap-8"><span className="font-display text-xs font-semibold">Map key</span><SlidersHorizontal size={14} className="text-[#80978f]" /></div>
           <div className="space-y-2 text-[11px] text-[#5c746c]"><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-[#f7f3e8] bg-[#d95e43] shadow-sm" />Active MLS listing</div><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#2f766e] bg-[#78b3a0]/60" />Parcel fabric</div><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#ae6a4f] bg-[#dc8a62]/70" />Listing in parcel</div></div>
         </div>
+        {mapError && <div className="absolute right-5 top-5 z-50 flex flex-col overflow-hidden rounded-md border border-[#c6d3c6] bg-[#f7f3e8] shadow-md">
+          <button type="button" onClick={() => setViewport((current) => zoomViewport(current, 1))} className="flex h-10 w-10 items-center justify-center border-b border-[#d8d2c3] text-xl font-medium text-[#31575a] transition hover:bg-[#e8f0e8]" aria-label="Zoom in" data-testid="button-fallback-zoom-in">+</button>
+          <button type="button" onClick={() => setViewport((current) => zoomViewport(current, -1))} className="flex h-10 w-10 items-center justify-center text-xl font-medium text-[#31575a] transition hover:bg-[#e8f0e8]" aria-label="Zoom out" data-testid="button-fallback-zoom-out">−</button>
+        </div>}
 
         {mapQuery.isLoading && <div className="absolute right-5 top-5 z-10 flex items-center gap-2 rounded-full border border-[#c9cfc3] bg-[#f7f3e8]/90 px-3 py-2 font-mono text-[10px] text-[#5c746c] shadow-sm backdrop-blur"><span className="h-1.5 w-1.5 animate-[pulse-dot_1.2s_ease-in-out_infinite] rounded-full bg-[#dca765]" />LOADING RECORDS</div>}
         {mapQuery.isError && <div className="absolute left-1/2 top-5 z-10 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-[#e3bcae] bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b] shadow-sm"><AlertTriangle size={15} /><span>Map data unavailable</span><button type="button" onClick={() => mapQuery.refetch()} className="font-semibold underline underline-offset-2" data-testid="button-retry-map">Retry</button></div>}
@@ -392,21 +422,25 @@ export default function MapWorkspace() {
   </main>;
 }
 
-function MapFallback({ token, listings, parcels, occupiedParcelIds, onSelectListing }: { token: string; listings: Listing[]; parcels: Parcel[]; occupiedParcelIds: Set<string>; onSelectListing: (listing: Listing) => void }) {
-  const x = (lng: number) => `${Math.max(5, Math.min(95, ((lng + 84.57) / 0.35) * 100))}%`;
-  const y = (lat: number) => `${Math.max(8, Math.min(92, (1 - (lat - 33.62) / 0.27) * 100))}%`;
-  const staticMapUrl = `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/-84.388,33.749,10.6,0/1280x900@2x?access_token=${encodeURIComponent(token)}`;
+function MapFallback({ token, viewport, listings, parcels, occupiedParcelIds, onSelectListing }: { token: string; viewport: Viewport; listings: Listing[]; parcels: Parcel[]; occupiedParcelIds: Set<string>; onSelectListing: (listing: Listing) => void }) {
+  const x = (lng: number) => `${Math.max(1, Math.min(99, ((lng - viewport.west) / (viewport.east - viewport.west)) * 100))}%`;
+  const y = (lat: number) => `${Math.max(1, Math.min(99, ((viewport.north - lat) / (viewport.north - viewport.south)) * 100))}%`;
+  const staticMapUrl = `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/${viewport.lng},${viewport.lat},${viewport.zoom},0/1280x900@2x?access_token=${encodeURIComponent(token)}`;
   return <div className="absolute inset-0 overflow-hidden bg-[#dfe7df]" data-testid="map-fallback">
     <img src={staticMapUrl} alt="Map of Atlanta" className="absolute inset-0 h-full w-full object-cover" />
     <div className="absolute inset-0 bg-[#dfe7df]/25 mix-blend-multiply" />
-    <div className="absolute left-[8%] top-[42%] h-20 w-[70%] rotate-[-8deg] rounded-full border-[13px] border-[#b9cbc0]/70" />
-    <div className="absolute right-[14%] top-[14%] h-40 w-48 rotate-[18deg] rounded-[45%] border-[10px] border-[#c5d3c8]/80" />
     <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_46%,transparent_30%,rgba(22,53,61,.07)_100%)]" />
     <div className="absolute left-5 top-5 rounded-md border border-[#c6d3c6] bg-[#f7f3e8]/90 px-3 py-2 font-mono text-[10px] tracking-[.12em] text-[#52756b]">MAP PREVIEW · ATLANTA</div>
-    {parcels.slice(0, 60).map((parcel, index) => {
-      const point = pointFrom(parcel.raw) ?? { lng: -84.57 + ((index * 17) % 32) / 100, lat: 33.62 + ((index * 11) % 24) / 100 };
-      return <button key={parcel.id} type="button" aria-label={`Open parcel ${parcel.address}`} onClick={() => undefined} className={`absolute h-10 w-14 -translate-x-1/2 -translate-y-1/2 rotate-[${index % 3 === 0 ? '-4' : '3'}deg'] border ${occupiedParcelIds.has(parcel.id) ? 'border-[#b75d45] bg-[#dc8a62]/45' : 'border-[#397667]/70 bg-[#78b3a0]/25'}`} style={{ left: x(point.lng), top: y(point.lat) }} />;
-    })}
+    <svg className="pointer-events-none absolute inset-0 z-[5]" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+      {parcels.flatMap((parcel) => {
+        const polygons = parcel.feature.geometry.type === 'Polygon' ? [parcel.feature.geometry.coordinates] : parcel.feature.geometry.coordinates;
+        return polygons.map((polygon, index) => {
+          const ring = polygon[0] ?? [];
+          const d = ring.map(([lng, lat], pointIndex) => `${pointIndex === 0 ? 'M' : 'L'}${((lng - viewport.west) / (viewport.east - viewport.west)) * 1000} ${((viewport.north - lat) / (viewport.north - viewport.south)) * 1000}`).join(' ') + 'Z';
+          return <path key={`${parcel.id}-${index}`} d={d} fill={occupiedParcelIds.has(parcel.id) ? '#dc8a6290' : '#78b3a060'} stroke={occupiedParcelIds.has(parcel.id) ? '#ae6a4f' : '#2f766e'} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />;
+        });
+      })}
+    </svg>
     {listings.map((listing) => <button key={listing.id} type="button" aria-label={`Open listing ${listing.address}`} onClick={() => onSelectListing(listing)} className="absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#f7f3e8] bg-[#b75d45] p-1.5 text-[#fffaf0] shadow-md transition hover:scale-125" style={{ left: x(listing.point.lng), top: y(listing.point.lat) }}><MapPin size={14} fill="currentColor" /></button>)}
     <div className="absolute bottom-5 left-5 max-w-xs rounded-md border border-[#c6d3c6] bg-[#f7f3e8]/90 px-3 py-2 text-xs text-[#637c74]">Mapbox WebGL is unavailable in this preview, so the property layers are shown in a lightweight map view. The live Mapbox map will render where WebGL is enabled.</div>
   </div>;
