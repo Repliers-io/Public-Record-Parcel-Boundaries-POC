@@ -27,6 +27,7 @@ import {
 type AnyRecord = Record<string, unknown>;
 type Point = { lng: number; lat: number };
 type Viewport = { lat: number; lng: number; west: number; south: number; east: number; north: number; zoom: number };
+type DataCoverage = Pick<Viewport, 'west' | 'south' | 'east' | 'north'> & { parcelsEnabled: boolean };
 type PolygonGeometry = { type: 'Polygon'; coordinates: number[][][] };
 type MultiPolygonGeometry = { type: 'MultiPolygon'; coordinates: number[][][][] };
 type ParcelGeometry = PolygonGeometry | MultiPolygonGeometry;
@@ -89,6 +90,63 @@ const detailCount = (source: AnyRecord, primary: string[], plus: string[], fallb
 
 const photoUrl = (path: string) => path.startsWith('http') ? path : `https://cdn.repliers.io/${path}`;
 const hasListing = (listing: Listing | null) => Boolean(listing);
+
+const viewportContains = (coverage: DataCoverage, viewport: Viewport) =>
+  viewport.west >= coverage.west &&
+  viewport.south >= coverage.south &&
+  viewport.east <= coverage.east &&
+  viewport.north <= coverage.north;
+
+const expandViewport = (viewport: Viewport, padding = 0.35): Viewport => {
+  const longitudePadding = (viewport.east - viewport.west) * padding;
+  const latitudePadding = (viewport.north - viewport.south) * padding;
+  return {
+    ...viewport,
+    west: viewport.west - longitudePadding,
+    south: viewport.south - latitudePadding,
+    east: viewport.east + longitudePadding,
+    north: viewport.north + latitudePadding,
+  };
+};
+
+const pointInViewport = (point: Point, viewport: Viewport) =>
+  point.lng >= viewport.west &&
+  point.lng <= viewport.east &&
+  point.lat >= viewport.south &&
+  point.lat <= viewport.north;
+
+const geometryBounds = (geometry: ParcelGeometry) => {
+  const coordinates: number[][] = [];
+  const collect = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
+      coordinates.push(value as number[]);
+      return;
+    }
+    value.forEach(collect);
+  };
+  collect(geometry.coordinates);
+  if (coordinates.length === 0) return null;
+  const longitudes = coordinates.map(([lng]) => lng);
+  const latitudes = coordinates.map(([, lat]) => lat);
+  return {
+    west: Math.min(...longitudes),
+    south: Math.min(...latitudes),
+    east: Math.max(...longitudes),
+    north: Math.max(...latitudes),
+  };
+};
+
+const parcelIntersectsViewport = (parcel: Parcel, viewport: Viewport) => {
+  const bounds = geometryBounds(parcel.feature.geometry);
+  return Boolean(
+    bounds &&
+    bounds.east >= viewport.west &&
+    bounds.west <= viewport.east &&
+    bounds.north >= viewport.south &&
+    bounds.south <= viewport.north,
+  );
+};
 
 const numberFrom = (source: AnyRecord, paths: string[]): number | undefined => {
   const value = Number(read(source, paths));
@@ -221,18 +279,23 @@ export default function MapWorkspace() {
   const [search, setSearch] = useState('');
   const [mobilePanel, setMobilePanel] = useState(false);
   const [mobileRail, setMobileRail] = useState(false);
+  const [requestViewport, setRequestViewport] = useState<Viewport>(() => expandViewport(DEFAULT_VIEWPORT));
+  const [cachedListings, setCachedListings] = useState<Listing[]>([]);
+  const [cachedParcels, setCachedParcels] = useState<Parcel[]>([]);
   const mapboxToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN as string | undefined;
   const parcelsRef = useRef<Parcel[]>([]);
+  const coverageRef = useRef<DataCoverage[]>([]);
+  const lastFetchedAtRef = useRef<string | null>(null);
 
   const params = useMemo(() => ({
-    lat: viewport.lat,
-    long: viewport.lng,
-    west: viewport.west,
-    south: viewport.south,
-    east: viewport.east,
-    north: viewport.north,
-    zoom: viewport.zoom,
-  }), [viewport]);
+    lat: requestViewport.lat,
+    long: requestViewport.lng,
+    west: requestViewport.west,
+    south: requestViewport.south,
+    east: requestViewport.east,
+    north: requestViewport.north,
+    zoom: requestViewport.zoom,
+  }), [requestViewport]);
 
   const mapQuery = useGetMapData(params, {
     query: {
@@ -243,10 +306,54 @@ export default function MapWorkspace() {
     },
   });
 
-  const listings = useMemo(() => normalizeListings(mapQuery.data?.listings ?? []), [mapQuery.data?.listings]);
-  const parcels = useMemo(() => normalizeParcels(mapQuery.data?.parcels ?? []), [mapQuery.data?.parcels]);
+  const updateViewport = useCallback((nextViewport: Viewport) => {
+    setViewport(nextViewport);
+    const needsParcels = nextViewport.zoom >= 17;
+    const covered = coverageRef.current.some(
+      (coverage) => viewportContains(coverage, nextViewport) && (!needsParcels || coverage.parcelsEnabled),
+    );
+    if (!covered) setRequestViewport(expandViewport(nextViewport));
+  }, []);
+
+  useEffect(() => {
+    const fetchedAt = mapQuery.data?.fetchedAt;
+    if (!mapQuery.data || !fetchedAt || fetchedAt === lastFetchedAtRef.current) return;
+    lastFetchedAtRef.current = fetchedAt;
+
+    const incomingListings = normalizeListings(mapQuery.data.listings ?? []);
+    const incomingParcels = normalizeParcels(mapQuery.data.parcels ?? []);
+    setCachedListings((current) => {
+      const merged = new Map(current.map((listing) => [listing.id, listing]));
+      incomingListings.forEach((listing) => merged.set(listing.id, listing));
+      return Array.from(merged.values());
+    });
+    setCachedParcels((current) => {
+      const merged = new Map(current.map((parcel) => [parcel.id, parcel]));
+      incomingParcels.forEach((parcel) => merged.set(parcel.id, parcel));
+      return Array.from(merged.values());
+    });
+    coverageRef.current = [
+      ...coverageRef.current,
+      {
+        west: requestViewport.west,
+        south: requestViewport.south,
+        east: requestViewport.east,
+        north: requestViewport.north,
+        parcelsEnabled: Boolean(mapQuery.data.parcelsEnabled),
+      },
+    ];
+  }, [mapQuery.data, requestViewport]);
+
+  const listings = useMemo(
+    () => cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
+    [cachedListings, viewport],
+  );
+  const parcels = useMemo(
+    () => cachedParcels.filter((parcel) => parcelIntersectsViewport(parcel, viewport)),
+    [cachedParcels, viewport],
+  );
   parcelsRef.current = parcels;
-  const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? 14) && Boolean(mapQuery.data?.parcelsEnabled);
+  const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? 17) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
   const listingDetailsQuery = useGetListingDetails(
     {
@@ -352,7 +459,7 @@ export default function MapWorkspace() {
       const bounds = map.getBounds();
       if (!bounds) return;
       const center = map.getCenter();
-      setViewport({ lat: center.lat, lng: center.lng, west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
+       updateViewport({ lat: center.lat, lng: center.lng, west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
     });
     mapRef.current = map;
     return () => {
@@ -361,7 +468,7 @@ export default function MapWorkspace() {
       map.remove();
       mapRef.current = null;
     };
-  }, [renderer]);
+  }, [renderer, updateViewport]);
 
   useEffect(() => {
     if (!mapContainer.current || leafletMapRef.current || renderer !== 'leaflet') return;
@@ -382,7 +489,7 @@ export default function MapWorkspace() {
       map.on('moveend', () => {
         const bounds = map.getBounds();
         const center = map.getCenter();
-        setViewport({ lat: center.lat, lng: center.lng, west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
+        updateViewport({ lat: center.lat, lng: center.lng, west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
       });
       leafletMapRef.current = map;
       setMapReady(true);
@@ -397,7 +504,7 @@ export default function MapWorkspace() {
       setMapError(true);
       return undefined;
     }
-  }, [mapboxToken, renderer]);
+  }, [mapboxToken, renderer, updateViewport]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource('parcels') as GeoJSONSource | undefined;

@@ -4,6 +4,8 @@ import { GetMapDataQueryParams, GetMapDataResponse } from "@workspace/api-zod";
 const router: IRouter = Router();
 
 const PARCEL_ZOOM_THRESHOLD = 17;
+const PARCEL_PAGE_SIZE = 100;
+const PARCEL_PAGE_COUNT = 5;
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const LISTING_FIELDS =
   "boardId,mlsNumber,map,class,status,listPrice,listDate,soldPrice,soldDate,updatedOn,address,lastStatus,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
@@ -84,16 +86,23 @@ router.get("/map-data", async (req, res): Promise<void> => {
     );
     const parcelsPromise =
       zoom >= PARCEL_ZOOM_THRESHOLD
-        ? fetchRepliers(
-            `/locations?lat=${lat}&long=${long}&source=PublicRecord&fields=${PARCEL_FIELDS}&resultsPerPage=300`,
-            apiKey,
+        ? Promise.all(
+            Array.from({ length: PARCEL_PAGE_COUNT }, (_, index) =>
+              fetchRepliers(
+                `/locations?lat=${lat}&long=${long}&source=PublicRecord&fields=${PARCEL_FIELDS}&resultsPerPage=${PARCEL_PAGE_SIZE}&pageNum=${index + 1}`,
+                apiKey,
+              ),
+            ),
           )
         : Promise.resolve([]);
 
-    const [listingsPayload, parcelsPayload] = await Promise.all([
+    const [listingsPayload, parcelPages] = await Promise.all([
       listingsPromise,
       parcelsPromise,
     ]);
+    const parcelsPayload = Array.isArray(parcelPages)
+      ? parcelPages.flatMap((page) => unwrapCollection(page, "locations"))
+      : [];
 
     const response = GetMapDataResponse.parse({
       listings: unwrapCollection(listingsPayload, "listings"),
