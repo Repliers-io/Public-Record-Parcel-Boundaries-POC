@@ -6,6 +6,8 @@ const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 16;
 const PARCEL_PAGE_SIZE = 100;
 const PARCEL_PAGE_COUNT = 5;
+const DEFAULT_LISTING_STYLE = "Single Family Residence";
+const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const LISTING_FIELDS =
   "boardId,mlsNumber,map,class,status,listPrice,listDate,soldPrice,soldDate,updatedOn,address,lastStatus,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
@@ -77,6 +79,8 @@ router.get("/map-data", async (req, res): Promise<void> => {
   const listingParams = new URLSearchParams({
     fields: LISTING_FIELDS,
     map: listingsMap,
+    style: DEFAULT_LISTING_STYLE,
+    type: DEFAULT_LISTING_TYPE,
   });
 
   try {
