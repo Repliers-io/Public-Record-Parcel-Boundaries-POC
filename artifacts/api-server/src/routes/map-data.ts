@@ -6,6 +6,7 @@ const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 16;
 const PARCEL_PAGE_SIZE = 100;
 const PARCEL_PAGE_COUNT = 5;
+const PARCEL_MAX_PAGE_COUNT = 15;
 const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
@@ -20,6 +21,7 @@ type RepliersEnvelope = {
   results?: unknown[];
   data?: unknown[];
 };
+type Bounds = { west: number; south: number; east: number; north: number };
 
 function unwrapCollection(payload: unknown, key: "listings" | "locations") {
   if (Array.isArray(payload)) return payload;
@@ -29,6 +31,108 @@ function unwrapCollection(payload: unknown, key: "listings" | "locations") {
   if (Array.isArray(envelope.results)) return envelope.results;
   if (Array.isArray(envelope.data)) return envelope.data;
   return [];
+}
+
+function geometryBounds(source: unknown): Bounds | null {
+  const coordinates: number[][] = [];
+  const collect = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && typeof value[0] === "number" && typeof value[1] === "number") {
+      coordinates.push(value as number[]);
+      return;
+    }
+    value.forEach(collect);
+  };
+  collect(source);
+  if (coordinates.length === 0) return null;
+  const longitudes = coordinates.map(([longitude]) => longitude);
+  const latitudes = coordinates.map(([, latitude]) => latitude);
+  return {
+    west: Math.min(...longitudes),
+    south: Math.min(...latitudes),
+    east: Math.max(...longitudes),
+    north: Math.max(...latitudes),
+  };
+}
+
+function parcelsReachMapBounds(parcels: unknown[], mapBounds: Bounds): boolean {
+  const parcelBounds = parcels.reduce<Bounds | null>((combined, parcel) => {
+    if (!parcel || typeof parcel !== "object") return combined;
+    const map = (parcel as Record<string, unknown>).map;
+    const boundary = map && typeof map === "object"
+      ? (map as Record<string, unknown>).boundary
+      : undefined;
+    const bounds = geometryBounds(boundary);
+    if (!bounds) return combined;
+    if (!combined) return bounds;
+    return {
+      west: Math.min(combined.west, bounds.west),
+      south: Math.min(combined.south, bounds.south),
+      east: Math.max(combined.east, bounds.east),
+      north: Math.max(combined.north, bounds.north),
+    };
+  }, null);
+
+  return Boolean(
+    parcelBounds &&
+    parcelBounds.west <= mapBounds.west &&
+    parcelBounds.south <= mapBounds.south &&
+    parcelBounds.east >= mapBounds.east &&
+    parcelBounds.north >= mapBounds.north,
+  );
+}
+
+function dedupeParcels(parcels: unknown[]): unknown[] {
+  const seen = new Set<string>();
+  return parcels.filter((parcel, index) => {
+    if (!parcel || typeof parcel !== "object") return false;
+    const record = parcel as Record<string, unknown>;
+    const key = String(record.locationId ?? record.id ?? record.parcelId ?? `parcel-${index}`);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function fetchParcelPages({
+  lat,
+  long,
+  mapBounds,
+  apiKey,
+}: {
+  lat: number;
+  long: number;
+  mapBounds: Bounds;
+  apiKey: string;
+}): Promise<unknown[]> {
+  const fetchPage = (pageNum: number) =>
+    fetchRepliers(
+      `/locations?lat=${lat}&long=${long}&source=PublicRecord&fields=${PARCEL_FIELDS}&resultsPerPage=${PARCEL_PAGE_SIZE}&pageNum=${pageNum}`,
+      apiKey,
+    );
+
+  const initialPages = await Promise.all(
+    Array.from({ length: PARCEL_PAGE_COUNT }, (_, index) => fetchPage(index + 1)),
+  );
+  const parcels = initialPages.flatMap((page) => unwrapCollection(page, "locations"));
+  const lastInitialPage = unwrapCollection(initialPages[initialPages.length - 1], "locations");
+
+  if (parcelsReachMapBounds(parcels, mapBounds) || lastInitialPage.length < PARCEL_PAGE_SIZE) {
+    return dedupeParcels(parcels);
+  }
+
+  for (let pageNum = PARCEL_PAGE_COUNT + 1; pageNum <= PARCEL_MAX_PAGE_COUNT; pageNum += 1) {
+    const page = unwrapCollection(await fetchPage(pageNum), "locations");
+    parcels.push(...page);
+    if (
+      parcelsReachMapBounds(parcels, mapBounds) ||
+      page.length < PARCEL_PAGE_SIZE
+    ) {
+      break;
+    }
+  }
+
+  return dedupeParcels(parcels);
 }
 
 function buildHeaders(apiKey: string): Record<string, string> {
@@ -90,23 +194,18 @@ router.get("/map-data", async (req, res): Promise<void> => {
     );
     const parcelsPromise =
       zoom >= PARCEL_ZOOM_THRESHOLD
-        ? Promise.all(
-            Array.from({ length: PARCEL_PAGE_COUNT }, (_, index) =>
-              fetchRepliers(
-                `/locations?lat=${lat}&long=${long}&source=PublicRecord&fields=${PARCEL_FIELDS}&resultsPerPage=${PARCEL_PAGE_SIZE}&pageNum=${index + 1}`,
-                apiKey,
-              ),
-            ),
-          )
+        ? fetchParcelPages({
+            lat,
+            long,
+            mapBounds: { west, south, east, north },
+            apiKey,
+          })
         : Promise.resolve([]);
 
-    const [listingsPayload, parcelPages] = await Promise.all([
+    const [listingsPayload, parcelsPayload] = await Promise.all([
       listingsPromise,
       parcelsPromise,
     ]);
-    const parcelsPayload = Array.isArray(parcelPages)
-      ? parcelPages.flatMap((page) => unwrapCollection(page, "locations"))
-      : [];
 
     const response = GetMapDataResponse.parse({
       listings: unwrapCollection(listingsPayload, "listings"),
