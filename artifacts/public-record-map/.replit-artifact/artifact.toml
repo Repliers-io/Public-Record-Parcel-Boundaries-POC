@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Public Record Map"
+description = "An interactive property map that combines MLS listings with nearby public-record parcel boundaries, highlighting parcels that contain active listings."
+version = "1.0.0"
+id = "artifacts/public-record-map"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21474
+
+[services.development]
+run = "pnpm --filter @workspace/public-record-map run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/public-record-map", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/public-record-map/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21474"
+BASE_PATH = "/"

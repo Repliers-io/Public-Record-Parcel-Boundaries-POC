@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: map
+    description: Public record map operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /map-data:
+    get:
+      operationId: getMapData
+      tags: [map]
+      summary: Get MLS listings and nearby public-record parcels
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: long
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: west
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: south
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: east
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: north
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: zoom
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Map data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MapData"
+        "400":
+          description: Invalid map bounds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +95,37 @@ components:
           type: string
       required:
         - status
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    MapData:
+      type: object
+      additionalProperties: true
+      properties:
+        listings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        parcels:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        parcelsEnabled:
+          type: boolean
+        parcelZoomThreshold:
+          type: number
+        fetchedAt:
+          type: string
+      required:
+        - listings
+        - parcels
+        - parcelsEnabled
+        - parcelZoomThreshold
+        - fetchedAt
 
