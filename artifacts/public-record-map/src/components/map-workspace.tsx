@@ -57,6 +57,7 @@ type Parcel = {
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
+const PARCEL_ZOOM_THRESHOLD = 16;
 
 const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): string => {
   for (const path of paths) {
@@ -308,7 +309,7 @@ export default function MapWorkspace() {
 
   const updateViewport = useCallback((nextViewport: Viewport) => {
     setViewport(nextViewport);
-    const needsParcels = nextViewport.zoom >= 17;
+    const needsParcels = nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD;
     const covered = coverageRef.current.some(
       (coverage) => viewportContains(coverage, nextViewport) && (!needsParcels || coverage.parcelsEnabled),
     );
@@ -353,7 +354,7 @@ export default function MapWorkspace() {
     [cachedParcels, viewport],
   );
   parcelsRef.current = parcels;
-  const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? 17) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
+  const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
   const listingDetailsQuery = useGetListingDetails(
     {
@@ -662,7 +663,7 @@ export default function MapWorkspace() {
 
     <aside className={`z-30 flex w-[345px] shrink-0 flex-col border-l border-[#d8d2c3] bg-[#f7f3e8] transition-transform duration-300 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:shadow-[var(--shadow-lg)] ${mobilePanel ? 'max-lg:translate-x-0' : 'max-lg:translate-x-full'}`}>
       <div className="flex min-h-[76px] items-center justify-between border-b border-[#d8d2c3] px-5"><div><div className="font-mono text-[9px] tracking-[.17em] text-[#789087]">INSPECTOR</div><div className="mt-1 font-display text-base font-semibold">{selected ? 'Selected record' : 'Viewport brief'}</div></div><button type="button" onClick={() => setMobilePanel(false)} className="rounded-md p-2 text-[#729087] hover:bg-[#e9e4d8] lg:hidden" aria-label="Close details" data-testid="button-close-details"><X size={18} /></button></div>
-      {selected ? <DetailPanel listing={selectedListing} parcel={selectedParcel} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} /> : <OverviewPanel listings={listings} parcels={parcels} parcelsVisible={parcelsVisible} threshold={mapQuery.data?.parcelZoomThreshold ?? 17} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} />}
+      {selected ? <DetailPanel listing={selectedListing} parcel={selectedParcel} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} /> : <OverviewPanel listings={listings} parcels={parcels} parcelsVisible={parcelsVisible} threshold={mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} />}
     </aside>
   </main>;
 }

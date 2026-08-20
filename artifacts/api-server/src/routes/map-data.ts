@@ -3,7 +3,7 @@ import { GetMapDataQueryParams, GetMapDataResponse } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 
-const PARCEL_ZOOM_THRESHOLD = 17;
+const PARCEL_ZOOM_THRESHOLD = 16;
 const PARCEL_PAGE_SIZE = 100;
 const PARCEL_PAGE_COUNT = 5;
 const REPLIERS_BASE_URL = "https://api.repliers.io";
