@@ -153,6 +153,19 @@ const formatUpdated = (value?: string) => {
   return Number.isNaN(date.getTime()) ? 'Just now' : `Updated ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 };
 
+const canUseWebGL = () => {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(
+      canvas.getContext('webgl2') ||
+      canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl'),
+    );
+  } catch {
+    return false;
+  }
+};
+
 function MapSkeleton() {
   return <div className="absolute inset-0 overflow-hidden bg-[#dfe7df]">
     <div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(28deg, transparent 48%, #b5c5bc 49%, transparent 50%), linear-gradient(117deg, transparent 48%, #c1cdc1 49%, transparent 50%)', backgroundSize: '190px 150px, 240px 190px' }} />
@@ -224,6 +237,11 @@ export default function MapWorkspace() {
 
   useEffect(() => {
     if (!mapContainer.current || mapRef.current || renderer !== 'maplibre') return;
+    if (!canUseWebGL()) {
+      setRenderer('leaflet');
+      return;
+    }
+
     let map: MapLibreMap;
     try {
       map = new maplibregl.Map({
@@ -239,7 +257,17 @@ export default function MapWorkspace() {
       setRenderer('leaflet');
       return;
     }
+
+    const fallbackToLeaflet = () => {
+      map.remove();
+      mapRef.current = null;
+      if (mapContainer.current) mapContainer.current.innerHTML = '';
+      setMapReady(false);
+      setRenderer('leaflet');
+    };
+
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+    map.on('error', fallbackToLeaflet);
     map.on('load', () => {
       map.addSource('parcels', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
