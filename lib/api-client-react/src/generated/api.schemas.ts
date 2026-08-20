@@ -26,6 +26,8 @@ export interface MapData {
   [key: string]: unknown;
  }
 
+export interface ListingDetails { [key: string]: unknown }
+
 export type GetMapDataParams = {
 lat: number;
 long: number;
@@ -34,5 +36,10 @@ south: number;
 east: number;
 north: number;
 zoom: number;
+};
+
+export type GetListingDetailsParams = {
+mlsNumber: string;
+boardId: string;
 };
 

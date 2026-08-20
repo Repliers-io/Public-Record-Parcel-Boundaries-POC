@@ -17,8 +17,10 @@ import type {
 
 import type {
   ErrorResponse,
+  GetListingDetailsParams,
   GetMapDataParams,
   HealthStatus,
+  ListingDetails,
   MapData
 } from './api.schemas';
 
@@ -199,6 +201,90 @@ export function useGetMapData<TData = Awaited<ReturnType<typeof getMapData>>, TE
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetMapDataQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetListingDetailsUrl = (params: GetListingDetailsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/listing-details?${stringifiedParams}` : `/api/listing-details`
+}
+
+/**
+ * @summary Get full details for an MLS listing
+ */
+export const getListingDetails = async (params: GetListingDetailsParams, options?: Parameters<typeof customFetch>[1]): Promise<ListingDetails> => {
+
+  return customFetch<ListingDetails>(getGetListingDetailsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetListingDetailsQueryKey = (params?: GetListingDetailsParams,) => {
+    return [
+    `/api/listing-details`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetListingDetailsQueryOptions = <TData = Awaited<ReturnType<typeof getListingDetails>>, TError = ErrorType<ErrorResponse>>(params: GetListingDetailsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getListingDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetListingDetailsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getListingDetails>>> = ({ signal }) => getListingDetails(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getListingDetails>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetListingDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getListingDetails>>>
+export type GetListingDetailsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get full details for an MLS listing
+ */
+
+export function useGetListingDetails<TData = Awaited<ReturnType<typeof getListingDetails>>, TError = ErrorType<ErrorResponse>>(
+ params: GetListingDetailsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getListingDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetListingDetailsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

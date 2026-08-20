@@ -7,8 +7,10 @@
  */
 
 export * from './errorResponse';
+export * from './getListingDetailsParams';
 export * from './getMapDataParams';
 export * from './healthStatus';
+export * from './listingDetails';
 export * from './mapData';
 export * from './mapDataListingsItem';
 export * from './mapDataParcelsItem';

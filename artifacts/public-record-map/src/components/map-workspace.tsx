@@ -3,7 +3,7 @@ import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { useGetMapData, getGetMapDataQueryKey } from '@workspace/api-client-react';
+import { useGetListingDetails, useGetMapData, getGetListingDetailsQueryKey, getGetMapDataQueryKey } from '@workspace/api-client-react';
 import {
   Activity,
   AlertTriangle,
@@ -32,6 +32,7 @@ type ParcelFeature = { type: 'Feature'; geometry: ParcelGeometry; properties: An
 type FeatureCollection = { type: 'FeatureCollection'; features: ParcelFeature[] };
 type Listing = {
   id: string;
+  boardId: string;
   point: Point;
   price: string;
   status: string;
@@ -103,6 +104,7 @@ const normalizeListings = (items: unknown[]): Listing[] => items.flatMap((item, 
   const address = read(raw, ['address.full', 'address.address', 'fullAddress', 'property.address.full', 'property.address.address', 'address.street', 'property.address.street'], 'Unlisted address');
   return [{
     id: read(raw, ['mlsNumber', 'mlsId', 'listingId', 'id', 'property.id'], `listing-${index}`),
+    boardId: read(raw, ['boardId', 'board.id']),
     point,
     price: price ? `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(price)}` : 'Price unavailable',
     status: read(raw, ['standardStatus', 'status', 'listing.status'], 'Active'),
@@ -122,10 +124,10 @@ const normalizeParcels = (items: unknown[]): Parcel[] => items.flatMap((item, in
   return [{
     id: read(raw, ['locationId', 'id', 'parcelId', 'apn', 'parcelNumber', 'taxId'], `parcel-${index}`),
     feature,
-    address: read(raw, ['address', 'address.full', 'siteAddress', 'location.address'], 'Address not recorded'),
-    acreage: read(raw, ['acreage', 'acres', 'lotSize'], '—'),
-    owner: read(raw, ['owner', 'ownerName', 'owner.name'], 'Owner withheld'),
-    landUse: read(raw, ['landUse', 'useCode', 'propertyType', 'zoning'], 'Land use not recorded'),
+    address: read(raw, ['address.full', 'address.streetAddress', 'address.address', 'siteAddress', 'location.address'], 'Address not recorded'),
+    acreage: read(raw, ['acreage', 'acres', 'lotSize', 'size', 'publicRecord.lotSizeAcres'], '—'),
+    owner: read(raw, ['owner', 'ownerName', 'owner.name', 'publicRecord.ownerFullName'], 'Owner withheld'),
+    landUse: read(raw, ['landUse', 'useCode', 'classification', 'subType', 'propertyType', 'zoning', 'publicRecord.standardizedLandUse'], 'Land use not recorded'),
     raw,
   }];
 });
@@ -219,6 +221,24 @@ export default function MapWorkspace() {
   parcelsRef.current = parcels;
   const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? 14) && Boolean(mapQuery.data?.parcelsEnabled);
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
+  const listingDetailsQuery = useGetListingDetails(
+    {
+      mlsNumber: selectedListing?.id ?? '',
+      boardId: selectedListing?.boardId ?? '',
+    },
+    {
+      query: {
+        queryKey: getGetListingDetailsQueryKey({
+          mlsNumber: selectedListing?.id ?? '',
+          boardId: selectedListing?.boardId ?? '',
+        }),
+        enabled: Boolean(selectedListing?.id && selectedListing.boardId),
+        staleTime: 60_000,
+        refetchOnWindowFocus: false,
+      },
+    },
+  );
+  const selectedParcelHasListing = selectedParcel ? occupiedParcelIds.has(selectedParcel.id) : false;
 
   const flyToAtlanta = useCallback(() => {
     mapRef.current?.flyTo({ center: [ATLANTA.lng, ATLANTA.lat], zoom: 11.8, duration: 1100 });
@@ -275,8 +295,8 @@ export default function MapWorkspace() {
         type: 'fill',
         source: 'parcels',
         paint: {
-          'fill-color': ['case', ['boolean', ['get', 'occupied'], false], '#dc8a62', '#78b3a0'],
-          'fill-opacity': ['case', ['boolean', ['get', 'occupied'], false], 0.36, 0.18],
+          'fill-color': ['case', ['boolean', ['get', 'selected'], false], '#d95e43', ['boolean', ['get', 'occupied'], false], '#dc8a62', '#78b3a0'],
+          'fill-opacity': ['case', ['boolean', ['get', 'selected'], false], 0.52, ['boolean', ['get', 'occupied'], false], 0.36, 0.18],
         },
       });
       map.addLayer({
@@ -357,9 +377,9 @@ export default function MapWorkspace() {
     if (!source || renderer !== 'maplibre') return;
     source.setData({
       type: 'FeatureCollection',
-      features: parcelsVisible ? parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id) } })) : [],
+      features: parcelsVisible ? parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) : [],
     });
-  }, [occupiedParcelIds, parcels, parcelsVisible, mapReady, renderer]);
+  }, [occupiedParcelIds, parcels, parcelsVisible, mapReady, renderer, selectedParcel]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -397,13 +417,13 @@ export default function MapWorkspace() {
     const layerGroup = L.layerGroup().addTo(map);
     if (parcelsVisible) {
       L.geoJSON(
-        { type: 'FeatureCollection', features: parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id) } })) } as GeoJSON.FeatureCollection,
+        { type: 'FeatureCollection', features: parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) } as GeoJSON.FeatureCollection,
         {
           style: (feature) => ({
-            color: feature?.properties?.occupied ? '#ae6a4f' : '#2f766e',
-            weight: 1.1,
-            fillColor: feature?.properties?.occupied ? '#dc8a62' : '#78b3a0',
-            fillOpacity: feature?.properties?.occupied ? 0.36 : 0.18,
+            color: feature?.properties?.selected ? '#a84430' : feature?.properties?.occupied ? '#ae6a4f' : '#2f766e',
+            weight: feature?.properties?.selected ? 2.3 : 1.1,
+            fillColor: feature?.properties?.selected ? '#d95e43' : feature?.properties?.occupied ? '#dc8a62' : '#78b3a0',
+            fillOpacity: feature?.properties?.selected ? 0.52 : feature?.properties?.occupied ? 0.36 : 0.18,
           }),
           onEachFeature: (feature, layer) => {
             layer.on('click', () => {
@@ -432,7 +452,7 @@ export default function MapWorkspace() {
       }).addTo(layerGroup);
     });
     leafletLayersRef.current = layerGroup;
-  }, [listings, mapReady, occupiedParcelIds, parcels, parcelsVisible, renderer]);
+  }, [listings, mapReady, occupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
 
   const clearSelection = () => {
     setSelectedListing(null);
@@ -508,7 +528,7 @@ export default function MapWorkspace() {
 
     <aside className={`z-30 flex w-[345px] shrink-0 flex-col border-l border-[#d8d2c3] bg-[#f7f3e8] transition-transform duration-300 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:shadow-[var(--shadow-lg)] ${mobilePanel ? 'max-lg:translate-x-0' : 'max-lg:translate-x-full'}`}>
       <div className="flex min-h-[76px] items-center justify-between border-b border-[#d8d2c3] px-5"><div><div className="font-mono text-[9px] tracking-[.17em] text-[#789087]">INSPECTOR</div><div className="mt-1 font-display text-base font-semibold">{selected ? 'Selected record' : 'Viewport brief'}</div></div><button type="button" onClick={() => setMobilePanel(false)} className="rounded-md p-2 text-[#729087] hover:bg-[#e9e4d8] lg:hidden" aria-label="Close details" data-testid="button-close-details"><X size={18} /></button></div>
-      {selected ? <DetailPanel listing={selectedListing} parcel={selectedParcel} onClear={clearSelection} /> : <OverviewPanel listings={listings} parcels={parcels} parcelsVisible={parcelsVisible} threshold={mapQuery.data?.parcelZoomThreshold ?? 14} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} />}
+      {selected ? <DetailPanel listing={selectedListing} parcel={selectedParcel} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} /> : <OverviewPanel listings={listings} parcels={parcels} parcelsVisible={parcelsVisible} threshold={mapQuery.data?.parcelZoomThreshold ?? 17} onSelectListing={(listing) => { setSelectedListing(listing); setMobilePanel(true); }} />}
     </aside>
   </main>;
 }
@@ -522,8 +542,25 @@ function OverviewPanel({ listings, parcels, parcelsVisible, threshold, onSelectL
   </div>;
 }
 
-function DetailPanel({ listing, parcel, onClear }: { listing: Listing | null; parcel: Parcel | null; onClear: () => void }) {
-  if (listing) return <div className="flex-1 overflow-y-auto"><div className="relative h-28 overflow-hidden bg-[#214d52]"><div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(135deg, transparent 48%, #75a998 49%, transparent 50%), linear-gradient(45deg, transparent 48%, #326d6c 49%, transparent 50%)', backgroundSize: '48px 48px' }} /><div className="absolute bottom-4 left-5 font-mono text-[10px] tracking-[.16em] text-[#b7d5c6]">MLS LISTING / ACTIVE</div></div><div className="px-5 py-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold leading-tight">{listing.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{listing.id}</div></div><div className="rounded-full bg-[#f2d4c6] px-2 py-1 font-mono text-[9px] text-[#a3503b]">{listing.status}</div></div><div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div><div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', listing.beds], ['BATHS', listing.baths], ['SQ FT', listing.sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">COORDINATES</div><div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 font-mono text-[11px] text-[#54736a]">{listing.point.lat.toFixed(5)}° N <span className="px-1 text-[#9aaca3]">/</span> {Math.abs(listing.point.lng).toFixed(5)}° W</div></div><div className="mt-7 rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex gap-2"><Sparkles size={15} className="mt-0.5 text-[#bd7c4f]" /><div><div className="text-xs font-semibold">Land context</div><p className="mt-1 text-xs leading-5 text-[#718980]">Select a highlighted parcel beneath this listing to compare public-record context.</p></div></div></div><button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-selection"><X size={14} />Clear selection</button></div></div>;
-  if (parcel) return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#e8f0e8] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#397667]"><Building2 size={14} />PARCEL FABRIC</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse], ['OWNER', parcel.owner], ['SOURCE', 'REPLIERS']].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div><button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
+function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, listingDetailsError, parcelHasListing, onClear }: { listing: Listing | null; parcel: Parcel | null; listingDetails?: AnyRecord; listingDetailsLoading: boolean; listingDetailsError: boolean; parcelHasListing: boolean; onClear: () => void }) {
+  if (listing) {
+    const propertyType = read(listingDetails, ['details.propertyType', 'propertyType'], '—');
+    const yearBuilt = read(listingDetails, ['details.yearBuilt', 'yearBuilt'], '—');
+    const lotSize = read(listingDetails, ['lot.sqft', 'lot.size', 'lotSize'], '—');
+    const listingRows = [['PROPERTY TYPE', propertyType], ['YEAR BUILT', yearBuilt], ['LOT SIZE', lotSize]].filter(([, value]) => value !== '—');
+    return <div className="flex-1 overflow-y-auto"><div className="relative h-28 overflow-hidden bg-[#214d52]"><div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(135deg, transparent 48%, #75a998 49%, transparent 50%), linear-gradient(45deg, transparent 48%, #326d6c 49%, transparent 50%)', backgroundSize: '48px 48px' }} /><div className="absolute bottom-4 left-5 font-mono text-[10px] tracking-[.16em] text-[#b7d5c6]">MLS LISTING / {listing.status.toUpperCase()}</div></div><div className="px-5 py-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold leading-tight">{listing.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{listing.id}{listing.boardId ? ` · BOARD ${listing.boardId}` : ''}</div></div><div className="rounded-full bg-[#f2d4c6] px-2 py-1 font-mono text-[9px] text-[#a3503b]">{listing.status}</div></div><div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div><div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', listing.beds], ['BATHS', listing.baths], ['SQ FT', listing.sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">MLS RECORD DETAILS</div>{listingDetailsLoading ? <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">Loading verified listing details…</div> : listingDetailsError ? <div className="mt-2 rounded-md bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b]">Additional listing details are temporarily unavailable.</div> : listingRows.length > 0 ? <div className="mt-2 space-y-2">{listingRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional fields were supplied for this listing.</div>}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">COORDINATES</div><div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 font-mono text-[11px] text-[#54736a]">{listing.point.lat.toFixed(5)}° N <span className="px-1 text-[#9aaca3]">/</span> {Math.abs(listing.point.lng).toFixed(5)}° W</div></div><div className="mt-7 rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex gap-2"><Sparkles size={15} className="mt-0.5 text-[#bd7c4f]" /><div><div className="text-xs font-semibold">Land context</div><p className="mt-1 text-xs leading-5 text-[#718980]">Zoom to street level, then select a parcel to inspect its public-record fields.</p></div></div></div><button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-selection"><X size={14} />Clear selection</button></div></div>;
+  }
+  if (parcel) {
+    const publicRecordRows = [
+      ['APN', read(parcel.raw, ['publicRecord.apn'], '—')],
+      ['OWNER', read(parcel.raw, ['publicRecord.ownerFullName'], parcel.owner)],
+      ['ASSESSMENT', read(parcel.raw, ['publicRecord.assessedValue'], '—')],
+      ['TAX AMOUNT', read(parcel.raw, ['publicRecord.taxAmount'], '—')],
+      ['YEAR BUILT', read(parcel.raw, ['publicRecord.yearBuiltActual'], '—')],
+      ['BUILDING SF', read(parcel.raw, ['publicRecord.totalBuildingSqft'], '—')],
+      ['ZONING', read(parcel.raw, ['publicRecord.zoningCode'], '—')],
+    ].filter(([, value]) => value !== '—' && value !== 'Owner withheld');
+    return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse], ['SOURCE', 'REPLIERS']].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
+  }
   return null;
 }

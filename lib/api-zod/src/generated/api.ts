@@ -39,3 +39,14 @@ export const GetMapDataResponse = zod.object({
 })
 
 
+/**
+ * @summary Get full details for an MLS listing
+ */
+export const GetListingDetailsQueryParams = zod.object({
+  "mlsNumber": zod.coerce.string(),
+  "boardId": zod.coerce.string()
+})
+
+export const GetListingDetailsResponse = zod.record(zod.string(), zod.unknown())
+
+

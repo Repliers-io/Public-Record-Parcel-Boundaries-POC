@@ -86,6 +86,47 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /listing-details:
+    get:
+      operationId: getListingDetails
+      tags: [map]
+      summary: Get full details for an MLS listing
+      parameters:
+        - name: mlsNumber
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: boardId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Listing details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingDetails"
+        "400":
+          description: Invalid listing identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -128,4 +169,7 @@ components:
         - parcelsEnabled
         - parcelZoomThreshold
         - fetchedAt
+    ListingDetails:
+      type: object
+      additionalProperties: true
 
