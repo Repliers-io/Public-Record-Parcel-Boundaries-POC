@@ -19,9 +19,13 @@ import type {
   ErrorResponse,
   GetListingDetailsParams,
   GetMapDataParams,
+  GetParcelDataParams,
+  GetParcelDetailsParams,
   HealthStatus,
   ListingDetails,
-  MapData
+  MapData,
+  ParcelDetails,
+  ParcelPage
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -285,6 +289,174 @@ export function useGetListingDetails<TData = Awaited<ReturnType<typeof getListin
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetListingDetailsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetParcelDataUrl = (params: GetParcelDataParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/parcel-data?${stringifiedParams}` : `/api/parcel-data`
+}
+
+/**
+ * @summary Get one lightweight public-record parcel page
+ */
+export const getParcelData = async (params: GetParcelDataParams, options?: Parameters<typeof customFetch>[1]): Promise<ParcelPage> => {
+
+  return customFetch<ParcelPage>(getGetParcelDataUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetParcelDataQueryKey = (params?: GetParcelDataParams,) => {
+    return [
+    `/api/parcel-data`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetParcelDataQueryOptions = <TData = Awaited<ReturnType<typeof getParcelData>>, TError = ErrorType<ErrorResponse>>(params: GetParcelDataParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getParcelData>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetParcelDataQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getParcelData>>> = ({ signal }) => getParcelData(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getParcelData>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetParcelDataQueryResult = NonNullable<Awaited<ReturnType<typeof getParcelData>>>
+export type GetParcelDataQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get one lightweight public-record parcel page
+ */
+
+export function useGetParcelData<TData = Awaited<ReturnType<typeof getParcelData>>, TError = ErrorType<ErrorResponse>>(
+ params: GetParcelDataParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getParcelData>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetParcelDataQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetParcelDetailsUrl = (params: GetParcelDetailsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/parcel-details?${stringifiedParams}` : `/api/parcel-details`
+}
+
+/**
+ * @summary Get the full public record for one parcel
+ */
+export const getParcelDetails = async (params: GetParcelDetailsParams, options?: Parameters<typeof customFetch>[1]): Promise<ParcelDetails> => {
+
+  return customFetch<ParcelDetails>(getGetParcelDetailsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetParcelDetailsQueryKey = (params?: GetParcelDetailsParams,) => {
+    return [
+    `/api/parcel-details`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetParcelDetailsQueryOptions = <TData = Awaited<ReturnType<typeof getParcelDetails>>, TError = ErrorType<ErrorResponse>>(params: GetParcelDetailsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getParcelDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetParcelDetailsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getParcelDetails>>> = ({ signal }) => getParcelDetails(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getParcelDetails>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetParcelDetailsQueryResult = NonNullable<Awaited<ReturnType<typeof getParcelDetails>>>
+export type GetParcelDetailsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get the full public record for one parcel
+ */
+
+export function useGetParcelDetails<TData = Awaited<ReturnType<typeof getParcelDetails>>, TError = ErrorType<ErrorResponse>>(
+ params: GetParcelDetailsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getParcelDetails>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetParcelDetailsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

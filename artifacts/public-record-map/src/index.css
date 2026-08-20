@@ -107,6 +107,19 @@
   --tracking-normal: 0em;
 }
 
+@keyframes inspector-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.inspector-drawer {
+  animation: inspector-drawer-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .dark {
   --background: 198 37% 11%;
   --foreground: 42 32% 94%;

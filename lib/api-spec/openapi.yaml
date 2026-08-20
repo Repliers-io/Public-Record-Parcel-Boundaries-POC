@@ -127,6 +127,92 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /parcel-data:
+    get:
+      operationId: getParcelData
+      tags: [map]
+      summary: Get one lightweight public-record parcel page
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: long
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: pageNum
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Parcel page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParcelPage"
+        "400":
+          description: Invalid parcel page query
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /parcel-details:
+    get:
+      operationId: getParcelDetails
+      tags: [map]
+      summary: Get the full public record for one parcel
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: long
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: locationId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Parcel details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParcelDetails"
+        "400":
+          description: Invalid parcel identifier
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Parcel not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -170,6 +256,26 @@ components:
         - parcelZoomThreshold
         - fetchedAt
     ListingDetails:
+      type: object
+      additionalProperties: true
+    ParcelPage:
+      type: object
+      additionalProperties: true
+      properties:
+        parcels:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        pageNum:
+          type: number
+        fetchedAt:
+          type: string
+      required:
+        - parcels
+        - pageNum
+        - fetchedAt
+    ParcelDetails:
       type: object
       additionalProperties: true
 

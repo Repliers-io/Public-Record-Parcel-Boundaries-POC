@@ -50,3 +50,31 @@ export const GetListingDetailsQueryParams = zod.object({
 export const GetListingDetailsResponse = zod.record(zod.string(), zod.unknown())
 
 
+/**
+ * @summary Get one lightweight public-record parcel page
+ */
+export const GetParcelDataQueryParams = zod.object({
+  "lat": zod.coerce.number(),
+  "long": zod.coerce.number(),
+  "pageNum": zod.coerce.number()
+})
+
+export const GetParcelDataResponse = zod.object({
+  "parcels": zod.array(zod.record(zod.string(), zod.unknown())),
+  "pageNum": zod.number(),
+  "fetchedAt": zod.string()
+})
+
+
+/**
+ * @summary Get the full public record for one parcel
+ */
+export const GetParcelDetailsQueryParams = zod.object({
+  "lat": zod.coerce.number(),
+  "long": zod.coerce.number(),
+  "locationId": zod.coerce.string()
+})
+
+export const GetParcelDetailsResponse = zod.record(zod.string(), zod.unknown())
+
+

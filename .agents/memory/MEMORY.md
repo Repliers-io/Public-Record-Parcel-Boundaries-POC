@@ -1,1 +1,2 @@
 - [Map renderer compatibility](map-renderer-compatibility.md) — Replit preview map must not require WebGL to show usable geographic tiles.
+- [OpenAPI integer codegen](openapi-integer-codegen.md) — This workspace's Zod generator cannot emit integer schemas; validate whole-number semantics in routes.

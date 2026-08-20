@@ -28,6 +28,17 @@ export interface MapData {
 
 export interface ListingDetails { [key: string]: unknown }
 
+export type ParcelPageParcelsItem = { [key: string]: unknown };
+
+export interface ParcelPage {
+  parcels: ParcelPageParcelsItem[];
+  pageNum: number;
+  fetchedAt: string;
+  [key: string]: unknown;
+ }
+
+export interface ParcelDetails { [key: string]: unknown }
+
 export type GetMapDataParams = {
 lat: number;
 long: number;
@@ -41,5 +52,17 @@ zoom: number;
 export type GetListingDetailsParams = {
 mlsNumber: string;
 boardId: string;
+};
+
+export type GetParcelDataParams = {
+lat: number;
+long: number;
+pageNum: number;
+};
+
+export type GetParcelDetailsParams = {
+lat: number;
+long: number;
+locationId: string;
 };
 
