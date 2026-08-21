@@ -40,6 +40,18 @@ type Listing = {
   sqft: string;
   raw: AnyRecord;
 };
+type SearchLocation = {
+  locationId: string;
+  name: string;
+  type?: string;
+  subType?: string | null;
+  classification?: string | null;
+  size?: number | null;
+  address?: { streetAddress?: string; city?: string; state?: string; zip?: string; area?: string } | null;
+  map?: { latitude: string; longitude: string; geometryType?: string; boundary?: unknown } | null;
+  publicRecord?: AnyRecord | null;
+};
+
 type Parcel = {
   id: string;
   sourcePoint: Point;
@@ -311,6 +323,10 @@ export default function MapWorkspace() {
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<Parcel | null>(null);
   const [search, setSearch] = useState('');
+  const [suggestions, setSuggestions] = useState<SearchLocation[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [pendingParcelId, setPendingParcelId] = useState<string | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const [requestViewport, setRequestViewport] = useState<Viewport>(() => expandViewport(DEFAULT_VIEWPORT));
   const [cachedListings, setCachedListings] = useState<Listing[]>([]);
   const [cachedSoldListings, setCachedSoldListings] = useState<Listing[]>([]);
@@ -605,13 +621,91 @@ export default function MapWorkspace() {
   );
   const selectedParcelHasListing = selectedParcel ? occupiedParcelIds.has(selectedParcel.id) : false;
 
+  // Debounced autocomplete fetch
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 3) { setSuggestions([]); return; }
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/autocomplete?search=${encodeURIComponent(q)}`, { signal: ctrl.signal });
+        if (!res.ok) return;
+        const data = await res.json() as { suggestions: SearchLocation[] };
+        setSuggestions(data.suggestions ?? []);
+        setSuggestionsOpen(true);
+      } catch { /* aborted or network error */ }
+    }, 300);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [search]);
+
+  // Close dropdown on click outside
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSuggestionsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const handleSelectLocation = (loc: SearchLocation) => {
+    const lat = parseFloat(String(loc.map?.latitude ?? '0'));
+    const lng = parseFloat(String(loc.map?.longitude ?? '0'));
+    setSuggestionsOpen(false);
+    setSearch(loc.name ?? '');
+
+    const targetZoom = Math.max(leafletMapRef.current?.getZoom() ?? PARCEL_ZOOM_THRESHOLD, PARCEL_ZOOM_THRESHOLD);
+    leafletMapRef.current?.flyTo([lat, lng], targetZoom, { duration: 0.8 });
+
+    // Check if the parcel is already loaded in the current viewport
+    const alreadyLoaded = parcels.find(p => p.id === loc.locationId) ?? parcels.find(p => parcelContains(p, { lat, lng }));
+    if (alreadyLoaded) {
+      setSelectedParcel(alreadyLoaded);
+      setSelectedListing(null);
+      return;
+    }
+
+    // Parcel geometry not yet loaded — open the inspector immediately using
+    // a centroid-sized placeholder polygon so public-record data is visible
+    // right away. pendingParcelId watches for the real geometry to arrive.
+    const placeholder: PolygonGeometry = {
+      type: 'Polygon',
+      coordinates: [[[lng - 0.0001, lat - 0.0001], [lng + 0.0001, lat - 0.0001], [lng + 0.0001, lat + 0.0001], [lng - 0.0001, lat + 0.0001], [lng - 0.0001, lat - 0.0001]]],
+    };
+    const synthetic: Parcel = {
+      id: loc.locationId,
+      sourcePoint: { lat, lng },
+      feature: { type: 'Feature', geometry: placeholder, properties: { parcelId: loc.locationId } } as ParcelFeature,
+      address: loc.name ?? '',
+      acreage: String(loc.size ?? '—'),
+      owner: String(loc.publicRecord?.ownerFullName ?? 'Owner withheld'),
+      landUse: loc.classification ?? loc.subType ?? '—',
+      raw: loc as AnyRecord,
+    };
+    setSelectedParcel(synthetic);
+    setSelectedListing(null);
+    setPendingParcelId(loc.locationId);
+  };
+
+  // Swap the synthetic placeholder parcel for the real geometry once the
+  // parcel-data layer loads it for the new viewport.
+  useEffect(() => {
+    if (!pendingParcelId) return;
+    const real = parcels.find(p => p.id === pendingParcelId);
+    if (real) {
+      setSelectedParcel(real);
+      setPendingParcelId(null);
+    }
+  }, [parcels, pendingParcelId]);
+
   const searchLocation = (event: FormEvent) => {
     event.preventDefault();
-    if (!search.trim()) return;
-    const match = search.toLowerCase().includes('atlanta') ? ATLANTA : null;
-    if (match) {
-      mapRef.current?.flyTo({ center: [match.lng, match.lat], zoom: 11.8, duration: 1100 });
-      leafletMapRef.current?.flyTo([match.lat, match.lng], 11.8, { duration: 1.1 });
+    if (suggestions.length > 0) { handleSelectLocation(suggestions[0]); return; }
+    // Fallback: fly to Atlanta if query mentions it
+    if (search.toLowerCase().includes('atlanta')) {
+      mapRef.current?.flyTo({ center: [ATLANTA.lng, ATLANTA.lat], zoom: 11.8, duration: 1100 });
+      leafletMapRef.current?.flyTo([ATLANTA.lat, ATLANTA.lng], 11.8, { duration: 1.1 });
     }
   };
 
@@ -917,12 +1011,44 @@ export default function MapWorkspace() {
         {!mapReady && !mapError && <MapSkeleton />}
         {mapError && <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map could not start</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">The map renderer did not initialize. Reload to try again.</p></div></div>}
 
-        <div className="absolute left-5 top-5 z-10 w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
+        <div ref={searchContainerRef} className="absolute left-5 top-5 z-10 w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
           <form onSubmit={searchLocation} className="flex items-center gap-2 rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/95 px-3 shadow-[var(--shadow-md)] backdrop-blur-md">
             <Search size={17} className="shrink-0 text-[#719087]" />
-            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search address, parcel, or neighborhood" className="h-12 min-w-0 flex-1 bg-transparent text-sm text-[#19363d] outline-none placeholder:text-[#8fa098]" aria-label="Search map" data-testid="input-map-search" />
-            <button type="submit" className="rounded-md bg-[#1d655e] px-2.5 py-1.5 font-mono text-[10px] text-[#f7f3e8] transition hover:bg-[#285e58]" data-testid="button-submit-map-search">GO</button>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); if (!e.target.value.trim()) setSuggestions([]); }}
+              onFocus={() => { if (suggestions.length > 0) setSuggestionsOpen(true); }}
+              onKeyDown={(e) => { if (e.key === 'Escape') { setSuggestionsOpen(false); setSearch(''); setSuggestions([]); } }}
+              placeholder="Search address or parcel…"
+              className="h-12 min-w-0 flex-1 bg-transparent text-sm text-[#19363d] outline-none placeholder:text-[#8fa098]"
+              aria-label="Search map"
+              data-testid="input-map-search"
+              autoComplete="off"
+            />
+            {search && <button type="button" onClick={() => { setSearch(''); setSuggestions([]); setSuggestionsOpen(false); }} className="shrink-0 text-[#8fa098] hover:text-[#19363d]" aria-label="Clear search"><X size={15} /></button>}
           </form>
+          {suggestionsOpen && suggestions.length > 0 && (
+            <div className="mt-1 overflow-hidden rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/98 shadow-[var(--shadow-md)] backdrop-blur-md">
+              {suggestions.slice(0, 8).map((loc) => (
+                <button
+                  key={loc.locationId}
+                  type="button"
+                  onClick={() => handleSelectLocation(loc)}
+                  className="flex w-full items-start gap-3 border-b border-[#e8e3d6] px-4 py-3 text-left transition last:border-0 hover:bg-[#ecf0e8]"
+                >
+                  <MapPin size={13} className="mt-0.5 shrink-0 text-[#6a9088]" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-[#19363d]">{loc.name}</div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#789087]">
+                      {[loc.address?.city, loc.address?.state, loc.address?.zip].filter(Boolean).join(', ')}
+                      {loc.classification ? ` · ${loc.classification}` : ''}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-2"><span className="rounded-md border border-[#c9cfc3] bg-[#f7f3e8]/90 px-2.5 py-1.5 font-mono text-[9px] tracking-[.12em] text-[#5d7a72] shadow-sm backdrop-blur">BOUND: {viewport.zoom.toFixed(1)}Z</span></div>
         </div>
 
@@ -980,7 +1106,7 @@ function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, l
       ['BUILDING SF', read(parcelRecord, ['publicRecord.totalBuildingSqft'], '—')],
       ['ZONING', read(parcelRecord, ['publicRecord.zoningCode'], '—')],
     ].filter(([, value]) => value !== '—' && value !== 'Owner withheld');
-    return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse], ['SOURCE', 'REPLIERS']].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
+    return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse]].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
   }
   return null;
 }
