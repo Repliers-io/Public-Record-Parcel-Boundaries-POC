@@ -1065,8 +1065,9 @@ function ListingInspector({ listing, listingDetails, loading, error, onClear }: 
       )}
       <div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', beds], ['BATHS', baths], ['SQ FT', sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div>
       {listing.lastStatus === 'Sld' && !loading && (() => {
-        const soldDate = read(listingDetails ?? {}, ['soldDate']);
-        const closeDate = read(listingDetails ?? {}, ['closeDate', 'closingDate']);
+        const fmtDate = (raw: string) => { const d = new Date(raw); return isNaN(d.getTime()) ? raw : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); };
+        const soldDate = (() => { const v = read(listingDetails ?? {}, ['soldDate']); return v ? fmtDate(v) : ''; })();
+        const closeDate = (() => { const v = read(listingDetails ?? {}, ['closeDate', 'closingDate']); return v ? fmtDate(v) : ''; })();
         const rows = [['SOLD DATE', soldDate], ['CLOSE DATE', closeDate]].filter(([, v]) => v);
         if (!rows.length) return null;
         return <div className="mt-3 space-y-2">{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#deeaf5] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#3d6a8f]">{label}</span><span className="text-xs font-semibold text-[#1e4a6e]">{value}</span></div>)}</div>;
