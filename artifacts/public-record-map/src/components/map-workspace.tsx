@@ -658,11 +658,16 @@ export default function MapWorkspace() {
     const targetZoom = Math.max(leafletMapRef.current?.getZoom() ?? PARCEL_ZOOM_THRESHOLD, PARCEL_ZOOM_THRESHOLD);
     leafletMapRef.current?.flyTo([lat, lng], targetZoom, { duration: 0.8 });
 
+    const preferListing = (parcel: Parcel) => {
+      const hit = listings.find(l => parcelContains(parcel, l.point)) ?? soldListings.find(l => parcelContains(parcel, l.point));
+      if (hit) { setSelectedListing(hit); setSelectedParcel(null); return true; }
+      return false;
+    };
+
     // Check if the parcel is already loaded in the current viewport
     const alreadyLoaded = parcels.find(p => p.id === loc.locationId) ?? parcels.find(p => parcelContains(p, { lat, lng }));
     if (alreadyLoaded) {
-      setSelectedParcel(alreadyLoaded);
-      setSelectedListing(null);
+      if (!preferListing(alreadyLoaded)) { setSelectedParcel(alreadyLoaded); setSelectedListing(null); }
       return;
     }
 
@@ -683,21 +688,25 @@ export default function MapWorkspace() {
       landUse: loc.classification ?? loc.subType ?? '—',
       raw: loc as AnyRecord,
     };
+    // Check listings against the placeholder box before falling back to parcel view
+    if (preferListing(synthetic)) return;
     setSelectedParcel(synthetic);
     setSelectedListing(null);
     setPendingParcelId(loc.locationId);
   };
 
-  // Swap the synthetic placeholder parcel for the real geometry once the
-  // parcel-data layer loads it for the new viewport.
+  // Swap the synthetic placeholder for the real parcel once the parcel-data
+  // layer loads it. If a listing now falls inside the real geometry, prefer it.
   useEffect(() => {
     if (!pendingParcelId) return;
     const real = parcels.find(p => p.id === pendingParcelId);
     if (real) {
-      setSelectedParcel(real);
+      const hit = listings.find(l => parcelContains(real, l.point)) ?? soldListings.find(l => parcelContains(real, l.point));
+      if (hit) { setSelectedListing(hit); setSelectedParcel(null); }
+      else { setSelectedParcel(real); }
       setPendingParcelId(null);
     }
-  }, [parcels, pendingParcelId]);
+  }, [parcels, pendingParcelId, listings, soldListings]);
 
   const searchLocation = (event: FormEvent) => {
     event.preventDefault();
