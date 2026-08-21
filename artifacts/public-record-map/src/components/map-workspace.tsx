@@ -901,7 +901,7 @@ export default function MapWorkspace() {
               weight:      sel ? 2.3 : 1.1,
               fillColor:   sel ? '#d95e43' : occ ? '#dc8a62' : sold ? '#6e9fbe' : '#78b3a0',
               fillOpacity: sel ? 0.52 : occ ? 0.36 : sold ? 0.28 : 0.18,
-              className: isNew ? 'parcel-new' : '',
+              className: [sel ? 'parcel-selected' : '', isNew ? 'parcel-new' : ''].filter(Boolean).join(' '),
             };
           },
           onEachFeature: (feature, layer) => {
