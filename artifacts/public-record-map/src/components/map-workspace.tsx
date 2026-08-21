@@ -33,6 +33,7 @@ type Listing = {
   point: Point;
   price: string;
   status: string;
+  lastStatus: string;
   address: string;
   beds: string;
   baths: string;
@@ -230,6 +231,7 @@ const normalizeListings = (items: unknown[]): Listing[] => items.flatMap((item, 
     point,
     price: price ? `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(price)}` : 'Price unavailable',
     status: read(raw, ['standardStatus', 'status', 'listing.status'], 'Active'),
+    lastStatus: read(raw, ['lastStatus', 'listing.lastStatus']),
     address,
     beds: detailCount(raw, ['details.numBedrooms', 'bedrooms', 'beds', 'property.bedrooms'], ['details.numBedroomsPlus']),
     baths: detailCount(raw, ['details.numBathrooms', 'bathrooms', 'baths', 'property.bathrooms'], ['details.numBathroomsPlus']),
@@ -1050,8 +1052,25 @@ function ListingInspector({ listing, listingDetails, loading, error, onClear }: 
     </div>
     <div className="px-5 py-5">
       <div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold leading-tight">{address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{listing.id}{listing.boardId ? ` · BOARD ${listing.boardId}` : ''}</div></div><div className="rounded-full bg-[#f2d4c6] px-2 py-1 font-mono text-[9px] text-[#a3503b]">{listing.status}</div></div>
-      <div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div>
+      {listing.lastStatus === 'Sld' ? (
+        <div className="mt-6">
+          <div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">SOLD PRICE</div>
+          <div className="font-display text-3xl font-semibold tracking-[-.04em] text-[#5b8db8]">
+            {loading ? '—' : listingDetails?.soldPrice ? formatCurrency(String(listingDetails.soldPrice)) : '—'}
+          </div>
+          <div className="mt-1.5 font-mono text-[10px] text-[#849990]">Listed at <span className="font-semibold text-[#5c746c]">{listing.price}</span></div>
+        </div>
+      ) : (
+        <div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div>
+      )}
       <div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', beds], ['BATHS', baths], ['SQ FT', sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div>
+      {listing.lastStatus === 'Sld' && !loading && (() => {
+        const soldDate = read(listingDetails ?? {}, ['soldDate']);
+        const closeDate = read(listingDetails ?? {}, ['closeDate', 'closingDate']);
+        const rows = [['SOLD DATE', soldDate], ['CLOSE DATE', closeDate]].filter(([, v]) => v);
+        if (!rows.length) return null;
+        return <div className="mt-3 space-y-2">{rows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#deeaf5] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#3d6a8f]">{label}</span><span className="text-xs font-semibold text-[#1e4a6e]">{value}</span></div>)}</div>;
+      })()}
       <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">MLS RECORD DETAILS</div>{loading ? <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">Loading verified listing details…</div> : error ? <div className="mt-2 rounded-md bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b]">Additional listing details are temporarily unavailable.</div> : <div className="mt-2 space-y-2">{[['PROPERTY TYPE', propertyType], ['YEAR BUILT', yearBuilt]].filter(([, value]) => value !== '—').map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div>}</div>
       {description && <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">DESCRIPTION</div><p className="mt-2 text-xs leading-5 text-[#54736a]">{description}</p></div>}
       <PublicRecordSection listingDetails={listingDetails} loading={loading} />
