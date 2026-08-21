@@ -805,7 +805,22 @@ export default function MapWorkspace() {
           onEachFeature: (feature, layer) => {
             layer.on('click', () => {
               const parcel = parcels.find((candidate) => candidate.id === feature.properties?.parcelId);
-              if (parcel) {
+              if (!parcel) return;
+              // Prefer selecting the listing inside this parcel — it carries both
+              // MLS and public-record data in a single call. Active listings take
+              // priority over sold ones.
+              const containedListing =
+                listings.find((l) => parcelContains(parcel, l.point)) ??
+                soldListings.find((l) => parcelContains(parcel, l.point));
+              if (containedListing) {
+                setSelectedListing(containedListing);
+                setSelectedParcel(null);
+                leafletMapRef.current?.flyTo(
+                  [containedListing.point.lat, containedListing.point.lng],
+                  PARCEL_ZOOM_THRESHOLD,
+                  { duration: 0.6 },
+                );
+              } else {
                 setSelectedParcel(parcel);
                 setSelectedListing(null);
               }
