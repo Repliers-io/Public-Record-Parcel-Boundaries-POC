@@ -1011,7 +1011,7 @@ export default function MapWorkspace() {
         {!mapReady && !mapError && <MapSkeleton />}
         {mapError && <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#dfe7df]"><div className="mx-5 max-w-sm rounded-xl border border-[#c6d3c6] bg-[#f7f3e8] p-7 text-center shadow-[var(--shadow-md)]"><div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[#e7d6c1] text-[#9d644d]"><AlertTriangle size={21} /></div><h2 className="font-display text-lg font-semibold">Map could not start</h2><p className="mt-2 text-sm leading-6 text-[#637c74]">The map renderer did not initialize. Reload to try again.</p></div></div>}
 
-        <div ref={searchContainerRef} className="absolute left-5 top-5 z-10 w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
+        <div ref={searchContainerRef} className="absolute left-5 top-5 z-[1000] w-[min(390px,calc(100%-40px))] workspace-fade max-md:left-4 max-md:top-4 max-md:w-[calc(100%-32px)]">
           <form onSubmit={searchLocation} className="flex items-center gap-2 rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/95 px-3 shadow-[var(--shadow-md)] backdrop-blur-md">
             <Search size={17} className="shrink-0 text-[#719087]" />
             <input
