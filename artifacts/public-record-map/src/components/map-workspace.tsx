@@ -709,6 +709,11 @@ export default function MapWorkspace() {
         button.onclick = () => {
           setSelectedListing(listings[index]);
           setSelectedParcel(null);
+          mapRef.current?.flyTo({
+            center: [listings[index].point.lng, listings[index].point.lat],
+            zoom: PARCEL_ZOOM_THRESHOLD,
+            duration: 800,
+          });
         };
         root.appendChild(button);
       }
@@ -787,6 +792,11 @@ export default function MapWorkspace() {
         }).on('click', () => {
           setSelectedListing(listing);
           setSelectedParcel(null);
+          leafletMapRef.current?.flyTo(
+            [listing.point.lat, listing.point.lng],
+            PARCEL_ZOOM_THRESHOLD,
+            { duration: 0.8 },
+          );
         }).addTo(layerGroup);
       });
     }
