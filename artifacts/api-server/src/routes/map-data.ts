@@ -5,7 +5,6 @@ const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 17;
 // Below this zoom level, request server-side clusters instead of individual listings
 const CLUSTER_ZOOM_THRESHOLD = 15;
-const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const LISTING_FIELDS =
@@ -63,7 +62,6 @@ router.get("/map-data", async (req, res): Promise<void> => {
   const listingParams = new URLSearchParams({
     fields: LISTING_FIELDS,
     map: mapBounds,
-    style: DEFAULT_LISTING_STYLE,
     type: DEFAULT_LISTING_TYPE,
     ...(clusteringEnabled ? {
       cluster: "true",
