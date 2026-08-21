@@ -21,7 +21,7 @@ import {
 type AnyRecord = Record<string, unknown>;
 type Point = { lng: number; lat: number };
 type Viewport = { lat: number; lng: number; west: number; south: number; east: number; north: number; zoom: number };
-type DataCoverage = Pick<Viewport, 'west' | 'south' | 'east' | 'north'> & { parcelsEnabled: boolean };
+type DataCoverage = Pick<Viewport, 'west' | 'south' | 'east' | 'north'> & { parcelsEnabled: boolean; clusteringEnabled: boolean };
 type PolygonGeometry = { type: 'Polygon'; coordinates: number[][][] };
 type MultiPolygonGeometry = { type: 'MultiPolygon'; coordinates: number[][][][] };
 type ParcelGeometry = PolygonGeometry | MultiPolygonGeometry;
@@ -338,8 +338,12 @@ export default function MapWorkspace() {
   const updateViewport = useCallback((nextViewport: Viewport) => {
     setViewport(nextViewport);
     const needsParcels = nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD;
+    const nextClustering = nextViewport.zoom < CLUSTER_ZOOM_THRESHOLD;
     const covered = coverageRef.current.some(
-      (coverage) => viewportContains(coverage, nextViewport) && (!needsParcels || coverage.parcelsEnabled),
+      (coverage) =>
+        viewportContains(coverage, nextViewport) &&
+        (!needsParcels || coverage.parcelsEnabled) &&
+        coverage.clusteringEnabled === nextClustering,
     );
     if (!covered) setRequestViewport(expandViewport(nextViewport));
 
@@ -380,6 +384,7 @@ export default function MapWorkspace() {
         east: requestViewport.east,
         north: requestViewport.north,
         parcelsEnabled: Boolean(mapQuery.data.parcelsEnabled),
+        clusteringEnabled: Boolean(mapQuery.data.clusteringEnabled),
       },
     ];
   }, [mapQuery.data, requestViewport]);
