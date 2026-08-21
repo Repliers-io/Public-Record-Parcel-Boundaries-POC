@@ -120,16 +120,12 @@
   animation: inspector-drawer-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes parcel-flicker {
-  0%   { fill-opacity: 0.52; stroke-opacity: 1; }
-  18%  { fill-opacity: 0.85; stroke-opacity: 1; }
-  35%  { fill-opacity: 0.38; stroke-opacity: 0.7; }
-  55%  { fill-opacity: 0.80; stroke-opacity: 1; }
-  72%  { fill-opacity: 0.52; stroke-opacity: 0.85; }
-  100% { fill-opacity: 0.52; stroke-opacity: 1; }
+@keyframes parcel-pulse {
+  0%, 100% { fill-opacity: 0.52; }
+  50%       { fill-opacity: 0.28; }
 }
 path.parcel-selected {
-  animation: parcel-flicker 1.6s ease-in-out infinite;
+  animation: parcel-pulse 2.4s ease-in-out infinite;
 }
 
 @keyframes parcel-in {
