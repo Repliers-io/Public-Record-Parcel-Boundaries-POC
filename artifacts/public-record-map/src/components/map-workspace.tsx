@@ -57,6 +57,9 @@ const PARCEL_NEARBY_PAGE_COUNT = 10;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 // Re-fetch parcels when the map centre moves more than this many degrees (~400 m)
 const PARCEL_REFETCH_RADIUS_DEG = 0.004;
+// Drip-feed each API page in sub-chunks so boundaries appear progressively
+const PARCEL_CHUNK_SIZE = 25;
+const PARCEL_CHUNK_DELAY_MS = 50;
 
 const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): string => {
   for (const path of paths) {
@@ -303,6 +306,8 @@ export default function MapWorkspace() {
   const lastFetchedAtRef = useRef<string | null>(null);
   const [parcelViewport, setParcelViewport] = useState<Viewport | null>(null);
   const lastParcelCenterRef = useRef<Point | null>(null);
+  // Tracks which parcel IDs have already been rendered — new IDs get the fade-in class
+  const renderedParcelIdsRef = useRef<Set<string>>(new Set());
 
   const params = useMemo(() => ({
     lat: requestViewport.lat,
@@ -379,6 +384,7 @@ export default function MapWorkspace() {
     }
 
     const controller = new AbortController();
+    const chunkTimers: number[] = [];
     const sourcePoint = { lat: parcelViewport.lat, lng: parcelViewport.lng };
     const batchParcels = new Map<string, Parcel>();
     setParcelLoading(true);
@@ -405,11 +411,21 @@ export default function MapWorkspace() {
           const parsedParcels = normalizeParcels(page.parcels, sourcePoint);
           const uniqueCountBeforePage = batchParcels.size;
           parsedParcels.forEach((parcel) => batchParcels.set(parcel.id, parcel));
-          setCachedParcels((current) => {
-            const merged = new Map(current.map((parcel) => [parcel.id, parcel]));
-            parsedParcels.forEach((parcel) => merged.set(parcel.id, parcel));
-            return Array.from(merged.values());
-          });
+          // Drip-feed in sub-chunks so each wave of boundaries fades in separately
+          for (let ci = 0; ci < parsedParcels.length; ci += PARCEL_CHUNK_SIZE) {
+            const chunk = parsedParcels.slice(ci, ci + PARCEL_CHUNK_SIZE);
+            const delay = Math.floor(ci / PARCEL_CHUNK_SIZE) * PARCEL_CHUNK_DELAY_MS;
+            const flush = () => {
+              if (controller.signal.aborted) return;
+              setCachedParcels((current) => {
+                const merged = new Map(current.map((p) => [p.id, p]));
+                chunk.forEach((p) => merged.set(p.id, p));
+                return Array.from(merged.values());
+              });
+            };
+            if (delay === 0) flush();
+            else chunkTimers.push(window.setTimeout(flush, delay));
+          }
           if (pageNum === 1) setParcelLoading(false);
 
           // Stop if this page returned parcels but none of them intersect the
@@ -437,7 +453,10 @@ export default function MapWorkspace() {
     };
 
     void loadPages();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      chunkTimers.forEach((id) => window.clearTimeout(id));
+    };
   }, [parcelViewport]);
 
   const listings = useMemo(
@@ -664,12 +683,17 @@ export default function MapWorkspace() {
       L.geoJSON(
         { type: 'FeatureCollection', features: parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) } as GeoJSON.FeatureCollection,
         {
-          style: (feature) => ({
-            color: feature?.properties?.selected ? '#a84430' : feature?.properties?.occupied ? '#ae6a4f' : '#2f766e',
-            weight: feature?.properties?.selected ? 2.3 : 1.1,
-            fillColor: feature?.properties?.selected ? '#d95e43' : feature?.properties?.occupied ? '#dc8a62' : '#78b3a0',
-            fillOpacity: feature?.properties?.selected ? 0.52 : feature?.properties?.occupied ? 0.36 : 0.18,
-          }),
+          style: (feature) => {
+            const id = feature?.properties?.parcelId as string | undefined;
+            const isNew = Boolean(id && !renderedParcelIdsRef.current.has(id));
+            return {
+              color: feature?.properties?.selected ? '#a84430' : feature?.properties?.occupied ? '#ae6a4f' : '#2f766e',
+              weight: feature?.properties?.selected ? 2.3 : 1.1,
+              fillColor: feature?.properties?.selected ? '#d95e43' : feature?.properties?.occupied ? '#dc8a62' : '#78b3a0',
+              fillOpacity: feature?.properties?.selected ? 0.52 : feature?.properties?.occupied ? 0.36 : 0.18,
+              className: isNew ? 'parcel-new' : '',
+            };
+          },
           onEachFeature: (feature, layer) => {
             layer.on('click', () => {
               const parcel = parcels.find((candidate) => candidate.id === feature.properties?.parcelId);
@@ -681,6 +705,9 @@ export default function MapWorkspace() {
           },
         },
       ).addTo(layerGroup);
+      // Mark all currently rendered parcels as settled so only genuinely new
+      // ones receive the fade-in animation on subsequent chunk arrivals.
+      parcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
     }
     listings.forEach((listing) => {
       L.circleMarker([listing.point.lat, listing.point.lng], {
