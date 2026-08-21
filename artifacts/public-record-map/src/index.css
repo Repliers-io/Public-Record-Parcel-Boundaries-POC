@@ -128,7 +128,7 @@ path.parcel-new {
   animation: parcel-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Cluster bubble markers */
+/* Cluster bubble markers — size is set inline via the reference formula (20 + label.length * 4 px) */
 .cluster-marker {
   display: flex;
   align-items: center;
@@ -149,9 +149,6 @@ path.parcel-new {
   transform: scale(1.08);
   box-shadow: 0 5px 18px rgba(21, 54, 60, 0.4), 0 0 0 8px rgba(217, 94, 67, 0.22);
 }
-.cluster-marker--sm { width: 34px; height: 34px; font-size: 11px; }
-.cluster-marker--md { width: 46px; height: 46px; font-size: 13px; }
-.cluster-marker--lg { width: 60px; height: 60px; font-size: 15px; }
 
 .dark {
   --background: 198 37% 11%;

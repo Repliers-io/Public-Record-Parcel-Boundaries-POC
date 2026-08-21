@@ -57,13 +57,18 @@ router.get("/map-data", async (req, res): Promise<void> => {
 
   const { west, south, east, north, zoom } = parsed.data;
   const clusteringEnabled = zoom < CLUSTER_ZOOM_THRESHOLD;
+  // Match the reference: clusterPrecision = round(zoom + 2), controls cluster granularity
+  const clusterPrecision = Math.round(zoom + 2);
   const mapBounds = JSON.stringify([[[west, north], [east, north], [east, south], [west, south]]]);
   const listingParams = new URLSearchParams({
     fields: LISTING_FIELDS,
     map: mapBounds,
     style: DEFAULT_LISTING_STYLE,
     type: DEFAULT_LISTING_TYPE,
-    ...(clusteringEnabled ? { cluster: "true" } : {}),
+    ...(clusteringEnabled ? {
+      cluster: "true",
+      clusterPrecision: String(clusterPrecision),
+    } : {}),
   });
 
   try {

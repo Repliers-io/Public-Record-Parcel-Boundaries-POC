@@ -725,15 +725,13 @@ export default function MapWorkspace() {
       parcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
     }
     if (clusteringEnabled) {
-      // Cluster mode: render server-side cluster bubbles; clicking zooms to bounds
+      // Cluster mode: render server-side cluster bubbles; clicking zooms to bounds.
+      // Sizing formula mirrors the reference: 20 + label.length * 4 px
       clusters.forEach((cluster) => {
-        const tier = cluster.count >= 500 ? 'lg' : cluster.count >= 50 ? 'md' : 'sm';
-        const size = tier === 'lg' ? 60 : tier === 'md' ? 46 : 34;
-        const label = cluster.count >= 1000
-          ? `${Math.round(cluster.count / 1000)}k`
-          : String(cluster.count);
+        const label = String(cluster.count);
+        const size = 20 + label.length * 4;
         const icon = L.divIcon({
-          html: `<div class="cluster-marker cluster-marker--${tier}">${label}</div>`,
+          html: `<div class="cluster-marker" style="width:${size}px;height:${size}px;font-size:${Math.max(10, size / 3)}px">${label}</div>`,
           className: '',
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
