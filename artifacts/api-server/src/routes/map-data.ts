@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { GetMapDataQueryParams, GetMapDataResponse } from "@workspace/api-zod";
 
 const router: IRouter = Router();
-const PARCEL_ZOOM_THRESHOLD = 16;
+const PARCEL_ZOOM_THRESHOLD = 14;
 const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";

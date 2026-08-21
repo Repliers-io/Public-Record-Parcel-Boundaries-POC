@@ -52,7 +52,7 @@ type Parcel = {
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
-const PARCEL_ZOOM_THRESHOLD = 16;
+const PARCEL_ZOOM_THRESHOLD = 14;
 const PARCEL_NEARBY_PAGE_COUNT = 3;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 
@@ -627,7 +627,10 @@ export default function MapWorkspace() {
   useEffect(() => {
     const map = leafletMapRef.current;
     if (!map || !mapReady || renderer !== 'leaflet') return;
-    leafletLayersRef.current?.clearLayers();
+    if (leafletLayersRef.current) {
+      leafletLayersRef.current.clearLayers();
+      leafletLayersRef.current.remove();
+    }
     const layerGroup = L.layerGroup().addTo(map);
     if (parcelsVisible) {
       L.geoJSON(
@@ -699,7 +702,7 @@ export default function MapWorkspace() {
       </div>
     </section>
 
-    {selected && <aside className="inspector-drawer absolute inset-y-0 right-0 z-30 flex min-h-0 w-[min(345px,calc(100vw-24px))] flex-col border-l border-[#d8d2c3] bg-[#f7f3e8] shadow-[var(--shadow-lg)]">
+    {selected && <aside className="inspector-drawer absolute inset-y-0 right-0 z-[1200] flex min-h-0 w-[min(345px,calc(100vw-24px))] flex-col border-l border-[#d8d2c3] bg-[#f7f3e8] shadow-[var(--shadow-lg)]">
       <div className="flex min-h-[76px] items-center justify-between border-b border-[#d8d2c3] px-5"><div><div className="font-mono text-[9px] tracking-[.17em] text-[#789087]">INSPECTOR</div><div className="mt-1 font-display text-base font-semibold">Selected record</div></div><button type="button" onClick={clearSelection} className="rounded-md p-2 text-[#729087] hover:bg-[#e9e4d8]" aria-label="Close details" data-testid="button-close-details"><X size={18} /></button></div>
       <DetailPanel listing={selectedListing} parcel={selectedParcel} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelDetails={parcelDetailsQuery.data as AnyRecord | undefined} parcelDetailsLoading={parcelDetailsQuery.isLoading} parcelDetailsError={parcelDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} />
     </aside>}
