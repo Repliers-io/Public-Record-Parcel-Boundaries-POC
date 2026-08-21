@@ -53,7 +53,7 @@ type Parcel = {
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
 const PARCEL_ZOOM_THRESHOLD = 17;
-const PARCEL_NEARBY_PAGE_COUNT = 3;
+const PARCEL_NEARBY_PAGE_COUNT = 10;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 // Re-fetch parcels when the map centre moves more than this many degrees (~400 m)
 const PARCEL_REFETCH_RADIUS_DEG = 0.004;
@@ -412,10 +412,17 @@ export default function MapWorkspace() {
           });
           if (pageNum === 1) setParcelLoading(false);
 
+          // Stop if this page returned parcels but none of them intersect the
+          // viewport — the API has moved beyond the visible area.
+          const pageHasViewportParcels =
+            parsedParcels.length === 0 ||
+            parsedParcels.some((p) => parcelIntersectsViewport(p, viewport));
+
           if (
             parcelsReachViewport(Array.from(batchParcels.values()), viewport) ||
             page.parcels.length === 0 ||
-            batchParcels.size === uniqueCountBeforePage
+            batchParcels.size === uniqueCountBeforePage ||
+            !pageHasViewportParcels
           ) {
             break;
           }
