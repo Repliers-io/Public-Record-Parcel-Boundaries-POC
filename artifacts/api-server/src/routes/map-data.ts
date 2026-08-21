@@ -4,7 +4,7 @@ import { GetMapDataQueryParams, GetMapDataResponse } from "@workspace/api-zod";
 const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 17;
 // Below this zoom level, request server-side clusters instead of individual listings
-const CLUSTER_ZOOM_THRESHOLD = 13;
+const CLUSTER_ZOOM_THRESHOLD = 15;
 const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";

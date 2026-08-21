@@ -58,7 +58,7 @@ type Cluster = {
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
-const CLUSTER_ZOOM_THRESHOLD = 13;
+const CLUSTER_ZOOM_THRESHOLD = 15;
 const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_NEARBY_PAGE_COUNT = 10;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
