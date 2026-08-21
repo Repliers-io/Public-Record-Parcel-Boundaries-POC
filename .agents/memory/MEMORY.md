@@ -1,2 +1,4 @@
 - [Map renderer compatibility](map-renderer-compatibility.md) — Replit preview map must not require WebGL to show usable geographic tiles.
 - [OpenAPI integer codegen](openapi-integer-codegen.md) — This workspace's Zod generator cannot emit integer schemas; validate whole-number semantics in routes.
+- [Cluster vs listing coverage cache](cluster-coverage-cache.md) — Coverage caching must be mode-aware; cluster and listing responses must never be treated as interchangeable.
+- [Repliers cluster precision](repliers-cluster-precision.md) — clusterPrecision = Math.round(zoom + 2) is required; omitting it collapses all listings into one cluster.

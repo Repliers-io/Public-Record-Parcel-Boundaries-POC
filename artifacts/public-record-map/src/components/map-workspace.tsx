@@ -313,6 +313,9 @@ export default function MapWorkspace() {
   const lastFetchedAtRef = useRef<string | null>(null);
   const [parcelViewport, setParcelViewport] = useState<Viewport | null>(null);
   const lastParcelCenterRef = useRef<Point | null>(null);
+  // Cluster-mode viewport tracking — coverage caching doesn't apply to clusters
+  const prevClusteringRef = useRef<boolean>(DEFAULT_VIEWPORT.zoom < CLUSTER_ZOOM_THRESHOLD);
+  const lastClusterViewportRef = useRef<Viewport | null>(null);
   // Tracks which parcel IDs have already been rendered — new IDs get the fade-in class
   const renderedParcelIdsRef = useRef<Set<string>>(new Set());
 
@@ -339,13 +342,34 @@ export default function MapWorkspace() {
     setViewport(nextViewport);
     const needsParcels = nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD;
     const nextClustering = nextViewport.zoom < CLUSTER_ZOOM_THRESHOLD;
-    const covered = coverageRef.current.some(
-      (coverage) =>
-        viewportContains(coverage, nextViewport) &&
-        (!needsParcels || coverage.parcelsEnabled) &&
-        coverage.clusteringEnabled === nextClustering,
-    );
-    if (!covered) setRequestViewport(expandViewport(nextViewport));
+    const modeFlipped = prevClusteringRef.current !== nextClustering;
+    prevClusteringRef.current = nextClustering;
+
+    let shouldFetch = false;
+    if (nextClustering) {
+      // Cluster mode: never use coverage — clusterPrecision changes with zoom so
+      // every significant viewport shift produces a different cluster layout.
+      // Refetch when mode just flipped or the centre / zoom moved enough to matter.
+      const last = lastClusterViewportRef.current;
+      shouldFetch =
+        modeFlipped ||
+        !last ||
+        Math.abs(nextViewport.lat - last.lat) > 0.04 ||
+        Math.abs(nextViewport.lng - last.lng) > 0.04 ||
+        Math.abs(nextViewport.zoom - last.zoom) > 0.5;
+      if (shouldFetch) lastClusterViewportRef.current = nextViewport;
+    } else {
+      // Listing mode: use coverage so panning doesn't re-fetch already-seen areas.
+      const covered = coverageRef.current.some(
+        (coverage) =>
+          viewportContains(coverage, nextViewport) &&
+          (!needsParcels || coverage.parcelsEnabled) &&
+          !coverage.clusteringEnabled,
+      );
+      shouldFetch = !covered;
+    }
+
+    if (shouldFetch) setRequestViewport(expandViewport(nextViewport));
 
     // Parcel trigger: re-fetch whenever the centre moves more than PARCEL_REFETCH_RADIUS_DEG
     if (nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD) {
