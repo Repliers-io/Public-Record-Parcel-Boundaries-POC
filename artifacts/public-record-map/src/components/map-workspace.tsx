@@ -52,9 +52,11 @@ type Parcel = {
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
-const PARCEL_ZOOM_THRESHOLD = 16;
+const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_NEARBY_PAGE_COUNT = 3;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
+// Re-fetch parcels when the map centre moves more than this many degrees (~400 m)
+const PARCEL_REFETCH_RADIUS_DEG = 0.004;
 
 const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): string => {
   for (const path of paths) {
@@ -299,6 +301,8 @@ export default function MapWorkspace() {
   const parcelsRef = useRef<Parcel[]>([]);
   const coverageRef = useRef<DataCoverage[]>([]);
   const lastFetchedAtRef = useRef<string | null>(null);
+  const [parcelViewport, setParcelViewport] = useState<Viewport | null>(null);
+  const lastParcelCenterRef = useRef<Point | null>(null);
 
   const params = useMemo(() => ({
     lat: requestViewport.lat,
@@ -326,6 +330,23 @@ export default function MapWorkspace() {
       (coverage) => viewportContains(coverage, nextViewport) && (!needsParcels || coverage.parcelsEnabled),
     );
     if (!covered) setRequestViewport(expandViewport(nextViewport));
+
+    // Parcel trigger: re-fetch whenever the centre moves more than PARCEL_REFETCH_RADIUS_DEG
+    if (nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD) {
+      const last = lastParcelCenterRef.current;
+      const centre = { lat: nextViewport.lat, lng: nextViewport.lng };
+      if (
+        !last ||
+        Math.abs(centre.lat - last.lat) > PARCEL_REFETCH_RADIUS_DEG ||
+        Math.abs(centre.lng - last.lng) > PARCEL_REFETCH_RADIUS_DEG
+      ) {
+        lastParcelCenterRef.current = centre;
+        setParcelViewport(nextViewport);
+      }
+    } else {
+      lastParcelCenterRef.current = null;
+      setParcelViewport(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -352,13 +373,13 @@ export default function MapWorkspace() {
   }, [mapQuery.data, requestViewport]);
 
   useEffect(() => {
-    if (requestViewport.zoom < PARCEL_ZOOM_THRESHOLD) {
+    if (!parcelViewport || parcelViewport.zoom < PARCEL_ZOOM_THRESHOLD) {
       setParcelLoading(false);
       return;
     }
 
     const controller = new AbortController();
-    const sourcePoint = { lat: requestViewport.lat, lng: requestViewport.lng };
+    const sourcePoint = { lat: parcelViewport.lat, lng: parcelViewport.lng };
     const batchParcels = new Map<string, Parcel>();
     setParcelLoading(true);
 
@@ -410,7 +431,7 @@ export default function MapWorkspace() {
 
     void loadPages();
     return () => controller.abort();
-  }, [requestViewport]);
+  }, [parcelViewport]);
 
   const listings = useMemo(
     () => cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
