@@ -229,6 +229,28 @@ components:
           type: string
       required:
         - error
+    Cluster:
+      type: object
+      properties:
+        count:
+          type: number
+        lat:
+          type: number
+        lng:
+          type: number
+        bounds:
+          type: object
+          properties:
+            north:
+              type: number
+            south:
+              type: number
+            east:
+              type: number
+            west:
+              type: number
+          required: [north, south, east, west]
+      required: [count, lat, lng, bounds]
     MapData:
       type: object
       additionalProperties: true
@@ -238,6 +260,10 @@ components:
           items:
             type: object
             additionalProperties: true
+        clusters:
+          type: array
+          items:
+            $ref: "#/components/schemas/Cluster"
         parcels:
           type: array
           items:
@@ -245,14 +271,21 @@ components:
             additionalProperties: true
         parcelsEnabled:
           type: boolean
+        clusteringEnabled:
+          type: boolean
+        clusterZoomThreshold:
+          type: number
         parcelZoomThreshold:
           type: number
         fetchedAt:
           type: string
       required:
         - listings
+        - clusters
         - parcels
         - parcelsEnabled
+        - clusteringEnabled
+        - clusterZoomThreshold
         - parcelZoomThreshold
         - fetchedAt
     ListingDetails:

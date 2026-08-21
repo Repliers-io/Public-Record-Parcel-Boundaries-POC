@@ -13,14 +13,31 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type ClusterBounds = {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+};
+
+export interface Cluster {
+  count: number;
+  lat: number;
+  lng: number;
+  bounds: ClusterBounds;
+}
+
 export type MapDataListingsItem = { [key: string]: unknown };
 
 export type MapDataParcelsItem = { [key: string]: unknown };
 
 export interface MapData {
   listings: MapDataListingsItem[];
+  clusters: Cluster[];
   parcels: MapDataParcelsItem[];
   parcelsEnabled: boolean;
+  clusteringEnabled: boolean;
+  clusterZoomThreshold: number;
   parcelZoomThreshold: number;
   fetchedAt: string;
   [key: string]: unknown;

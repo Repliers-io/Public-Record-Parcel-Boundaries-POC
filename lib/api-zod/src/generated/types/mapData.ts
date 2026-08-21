@@ -5,13 +5,17 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { Cluster } from './cluster';
 import type { MapDataListingsItem } from './mapDataListingsItem';
 import type { MapDataParcelsItem } from './mapDataParcelsItem';
 
 export interface MapData {
   listings: MapDataListingsItem[];
+  clusters: Cluster[];
   parcels: MapDataParcelsItem[];
   parcelsEnabled: boolean;
+  clusteringEnabled: boolean;
+  clusterZoomThreshold: number;
   parcelZoomThreshold: number;
   fetchedAt: string;
   [key: string]: unknown;

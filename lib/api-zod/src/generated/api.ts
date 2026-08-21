@@ -32,8 +32,21 @@ export const GetMapDataQueryParams = zod.object({
 
 export const GetMapDataResponse = zod.object({
   "listings": zod.array(zod.record(zod.string(), zod.unknown())),
+  "clusters": zod.array(zod.object({
+  "count": zod.number(),
+  "lat": zod.number(),
+  "lng": zod.number(),
+  "bounds": zod.object({
+  "north": zod.number(),
+  "south": zod.number(),
+  "east": zod.number(),
+  "west": zod.number()
+})
+})),
   "parcels": zod.array(zod.record(zod.string(), zod.unknown())),
   "parcelsEnabled": zod.boolean(),
+  "clusteringEnabled": zod.boolean(),
+  "clusterZoomThreshold": zod.number(),
   "parcelZoomThreshold": zod.number(),
   "fetchedAt": zod.string()
 })

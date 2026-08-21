@@ -3,6 +3,8 @@ import { GetMapDataQueryParams, GetMapDataResponse } from "@workspace/api-zod";
 
 const router: IRouter = Router();
 const PARCEL_ZOOM_THRESHOLD = 17;
+// Below this zoom level, request server-side clusters instead of individual listings
+const CLUSTER_ZOOM_THRESHOLD = 13;
 const DEFAULT_LISTING_STYLE = "Single Family Residence";
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
@@ -13,6 +15,23 @@ type RepliersEnvelope = {
   listings?: unknown[];
   results?: unknown[];
   data?: unknown[];
+};
+
+type RepliersClusterLocation = { latitude: number; longitude: number };
+type RepliersCluster = {
+  count: number;
+  location: RepliersClusterLocation;
+  bounds: {
+    top_left: RepliersClusterLocation;
+    bottom_right: RepliersClusterLocation;
+  };
+};
+type RepliersClusterEnvelope = {
+  aggregates?: {
+    map?: {
+      clusters?: RepliersCluster[];
+    };
+  };
 };
 
 function unwrapListings(payload: unknown): unknown[] {
@@ -37,11 +56,14 @@ router.get("/map-data", async (req, res): Promise<void> => {
   }
 
   const { west, south, east, north, zoom } = parsed.data;
+  const clusteringEnabled = zoom < CLUSTER_ZOOM_THRESHOLD;
+  const mapBounds = JSON.stringify([[[west, north], [east, north], [east, south], [west, south]]]);
   const listingParams = new URLSearchParams({
     fields: LISTING_FIELDS,
-    map: JSON.stringify([[[west, north], [east, north], [east, south], [west, south]]]),
+    map: mapBounds,
     style: DEFAULT_LISTING_STYLE,
     type: DEFAULT_LISTING_TYPE,
+    ...(clusteringEnabled ? { cluster: "true" } : {}),
   });
 
   try {
@@ -54,10 +76,32 @@ router.get("/map-data", async (req, res): Promise<void> => {
     });
     if (!response.ok) throw new Error(`Repliers returned ${response.status}`);
 
+    const payload = await response.json() as RepliersClusterEnvelope;
+
+    // Extract server-side clusters when in cluster mode
+    const rawClusters: RepliersCluster[] = clusteringEnabled
+      ? (payload?.aggregates?.map?.clusters ?? [])
+      : [];
+
+    const clusters = rawClusters.map((c) => ({
+      count: c.count,
+      lat: c.location.latitude,
+      lng: c.location.longitude,
+      bounds: {
+        north: Math.max(c.bounds.top_left.latitude, c.bounds.bottom_right.latitude),
+        south: Math.min(c.bounds.top_left.latitude, c.bounds.bottom_right.latitude),
+        east: Math.max(c.bounds.top_left.longitude, c.bounds.bottom_right.longitude),
+        west: Math.min(c.bounds.top_left.longitude, c.bounds.bottom_right.longitude),
+      },
+    }));
+
     res.json(GetMapDataResponse.parse({
-      listings: unwrapListings(await response.json()),
+      listings: clusteringEnabled ? [] : unwrapListings(payload),
+      clusters,
       parcels: [],
       parcelsEnabled: zoom >= PARCEL_ZOOM_THRESHOLD,
+      clusteringEnabled,
+      clusterZoomThreshold: CLUSTER_ZOOM_THRESHOLD,
       parcelZoomThreshold: PARCEL_ZOOM_THRESHOLD,
       fetchedAt: new Date().toISOString(),
     }));

@@ -49,9 +49,16 @@ type Parcel = {
   landUse: string;
   raw: AnyRecord;
 };
+type Cluster = {
+  count: number;
+  lat: number;
+  lng: number;
+  bounds: { north: number; south: number; east: number; west: number };
+};
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
+const CLUSTER_ZOOM_THRESHOLD = 13;
 const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_NEARBY_PAGE_COUNT = 10;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
@@ -459,9 +466,17 @@ export default function MapWorkspace() {
     };
   }, [parcelViewport]);
 
+  const clusteringEnabled = viewport.zoom < (mapQuery.data?.clusterZoomThreshold ?? CLUSTER_ZOOM_THRESHOLD);
+  const clusters = useMemo<Cluster[]>(() => {
+    if (!clusteringEnabled) return [];
+    const raw = (mapQuery.data as Record<string, unknown> | undefined)?.clusters;
+    if (!Array.isArray(raw)) return [];
+    return raw as Cluster[];
+  }, [clusteringEnabled, mapQuery.data]);
+
   const listings = useMemo(
-    () => cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
-    [cachedListings, viewport],
+    () => clusteringEnabled ? [] : cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
+    [cachedListings, clusteringEnabled, viewport],
   );
   const parcels = useMemo(
     () => cachedParcels.filter((parcel) => parcelIntersectsViewport(parcel, viewport)),
@@ -709,20 +724,47 @@ export default function MapWorkspace() {
       // ones receive the fade-in animation on subsequent chunk arrivals.
       parcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
     }
-    listings.forEach((listing) => {
-      L.circleMarker([listing.point.lat, listing.point.lng], {
-        radius: 7,
-        color: '#fff8ed',
-        weight: 2,
-        fillColor: '#d95e43',
-        fillOpacity: 1,
-      }).on('click', () => {
-        setSelectedListing(listing);
-        setSelectedParcel(null);
-      }).addTo(layerGroup);
-    });
+    if (clusteringEnabled) {
+      // Cluster mode: render server-side cluster bubbles; clicking zooms to bounds
+      clusters.forEach((cluster) => {
+        const tier = cluster.count >= 500 ? 'lg' : cluster.count >= 50 ? 'md' : 'sm';
+        const size = tier === 'lg' ? 60 : tier === 'md' ? 46 : 34;
+        const label = cluster.count >= 1000
+          ? `${Math.round(cluster.count / 1000)}k`
+          : String(cluster.count);
+        const icon = L.divIcon({
+          html: `<div class="cluster-marker cluster-marker--${tier}">${label}</div>`,
+          className: '',
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        });
+        L.marker([cluster.lat, cluster.lng], { icon })
+          .on('click', () => {
+            const map = leafletMapRef.current;
+            if (!map) return;
+            map.flyToBounds(
+              [[cluster.bounds.south, cluster.bounds.west], [cluster.bounds.north, cluster.bounds.east]],
+              { padding: [48, 48], animate: true, duration: 0.5 },
+            );
+          })
+          .addTo(layerGroup);
+      });
+    } else {
+      listings.forEach((listing) => {
+        L.circleMarker([listing.point.lat, listing.point.lng], {
+          radius: 7,
+          color: '#fff8ed',
+          weight: 2,
+          fillColor: '#d95e43',
+          fillOpacity: 1,
+        }).on('click', () => {
+          setSelectedListing(listing);
+          setSelectedParcel(null);
+        }).addTo(layerGroup);
+      });
+    }
     leafletLayersRef.current = layerGroup;
-  }, [listings, mapReady, occupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
+  }, [clusteringEnabled, clusters, listings, mapReady, occupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
 
   const clearSelection = () => {
     setSelectedListing(null);
