@@ -269,6 +269,11 @@ const normalizeParcels = (items: unknown[], sourcePoint: Point): Parcel[] => ite
   }];
 });
 
+// Multiple public-record entries can refer to the same physical parcel. Keep
+// each record available for lookup, but only send one copy of its exact
+// geometry to the map renderer.
+const geometryFingerprint = (parcel: Parcel) => JSON.stringify(parcel.feature.geometry);
+
 const pointInRing = (point: Point, ring: number[][]) => {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -574,6 +579,17 @@ export default function MapWorkspace() {
     () => cachedParcels.filter((parcel) => parcelIntersectsViewport(parcel, viewport)),
     [cachedParcels, viewport],
   );
+  const mapParcels = useMemo(() => {
+    const unique = new Map<string, Parcel>();
+    parcels.forEach((parcel) => {
+      const fingerprint = geometryFingerprint(parcel);
+      const existing = unique.get(fingerprint);
+      // Prefer the focused record as the rendered representative so its
+      // boundary retains the selected treatment.
+      if (!existing || parcel.id === selectedParcel?.id) unique.set(fingerprint, parcel);
+    });
+    return Array.from(unique.values());
+  }, [parcels, selectedParcel?.id]);
   parcelsRef.current = parcels;
   const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
@@ -839,9 +855,9 @@ export default function MapWorkspace() {
     if (!source || renderer !== 'maplibre') return;
     source.setData({
       type: 'FeatureCollection',
-      features: parcelsVisible ? parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) : [],
+      features: parcelsVisible ? mapParcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) : [],
     });
-  }, [occupiedParcelIds, parcels, parcelsVisible, mapReady, renderer, selectedParcel]);
+  }, [occupiedParcelIds, mapParcels, parcelsVisible, mapReady, renderer, selectedParcel]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -888,7 +904,7 @@ export default function MapWorkspace() {
       L.geoJSON(
         {
           type: 'FeatureCollection',
-          features: parcels.map((parcel) => ({
+          features: mapParcels.map((parcel) => ({
             ...parcel.feature,
             properties: {
               parcelId: parcel.id,
@@ -941,7 +957,7 @@ export default function MapWorkspace() {
       ).addTo(layerGroup);
       // Mark all currently rendered parcels as settled so only genuinely new
       // ones receive the fade-in animation on subsequent chunk arrivals.
-      parcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
+      mapParcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
     }
     if (clusteringEnabled) {
       // Cluster mode: render server-side cluster bubbles; clicking zooms to bounds.
@@ -1004,7 +1020,7 @@ export default function MapWorkspace() {
       });
     }
     leafletLayersRef.current = layerGroup;
-  }, [clusteringEnabled, clusters, listings, soldListings, mapReady, occupiedParcelIds, soldOccupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
+  }, [clusteringEnabled, clusters, listings, soldListings, mapReady, occupiedParcelIds, soldOccupiedParcelIds, mapParcels, parcels, parcelsVisible, renderer, selectedParcel]);
 
   const clearSelection = () => {
     setSelectedListing(null);
