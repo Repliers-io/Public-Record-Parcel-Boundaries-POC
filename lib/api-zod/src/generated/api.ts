@@ -64,6 +64,24 @@ export const GetListingDetailsResponse = zod.record(zod.string(), zod.unknown())
 
 
 /**
+ * @summary Get a page of sold/unavailable listings for a viewport
+ */
+export const GetSoldListingsQueryParams = zod.object({
+  "west": zod.coerce.number(),
+  "south": zod.coerce.number(),
+  "east": zod.coerce.number(),
+  "north": zod.coerce.number(),
+  "pageNum": zod.coerce.number()
+})
+
+export const GetSoldListingsResponse = zod.object({
+  "listings": zod.array(zod.record(zod.string(), zod.unknown())),
+  "pageNum": zod.number(),
+  "fetchedAt": zod.string()
+})
+
+
+/**
  * @summary Get one lightweight public-record parcel page
  */
 export const GetParcelDataQueryParams = zod.object({

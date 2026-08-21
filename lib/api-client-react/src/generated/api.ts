@@ -21,11 +21,13 @@ import type {
   GetMapDataParams,
   GetParcelDataParams,
   GetParcelDetailsParams,
+  GetSoldListingsParams,
   HealthStatus,
   ListingDetails,
   MapData,
   ParcelDetails,
-  ParcelPage
+  ParcelPage,
+  SoldListingsPage
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -289,6 +291,90 @@ export function useGetListingDetails<TData = Awaited<ReturnType<typeof getListin
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetListingDetailsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetSoldListingsUrl = (params: GetSoldListingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/sold-listings?${stringifiedParams}` : `/api/sold-listings`
+}
+
+/**
+ * @summary Get a page of sold/unavailable listings for a viewport
+ */
+export const getSoldListings = async (params: GetSoldListingsParams, options?: Parameters<typeof customFetch>[1]): Promise<SoldListingsPage> => {
+
+  return customFetch<SoldListingsPage>(getGetSoldListingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSoldListingsQueryKey = (params?: GetSoldListingsParams,) => {
+    return [
+    `/api/sold-listings`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetSoldListingsQueryOptions = <TData = Awaited<ReturnType<typeof getSoldListings>>, TError = ErrorType<ErrorResponse>>(params: GetSoldListingsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSoldListings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSoldListingsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSoldListings>>> = ({ signal }) => getSoldListings(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSoldListings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSoldListingsQueryResult = NonNullable<Awaited<ReturnType<typeof getSoldListings>>>
+export type GetSoldListingsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get a page of sold/unavailable listings for a viewport
+ */
+
+export function useGetSoldListings<TData = Awaited<ReturnType<typeof getSoldListings>>, TError = ErrorType<ErrorResponse>>(
+ params: GetSoldListingsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSoldListings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSoldListingsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

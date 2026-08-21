@@ -3,7 +3,7 @@ import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { getParcelData, getGetListingDetailsQueryKey, getGetMapDataQueryKey, getGetParcelDetailsQueryKey, useGetListingDetails, useGetMapData, useGetParcelDetails } from '@workspace/api-client-react';
+import { getParcelData, getSoldListings, getGetListingDetailsQueryKey, getGetMapDataQueryKey, getGetParcelDetailsQueryKey, useGetListingDetails, useGetMapData, useGetParcelDetails } from '@workspace/api-client-react';
 import {
   Activity,
   AlertTriangle,
@@ -305,6 +305,7 @@ export default function MapWorkspace() {
   const [search, setSearch] = useState('');
   const [requestViewport, setRequestViewport] = useState<Viewport>(() => expandViewport(DEFAULT_VIEWPORT));
   const [cachedListings, setCachedListings] = useState<Listing[]>([]);
+  const [cachedSoldListings, setCachedSoldListings] = useState<Listing[]>([]);
   const [cachedParcels, setCachedParcels] = useState<Parcel[]>([]);
   const [parcelLoading, setParcelLoading] = useState(false);
   const mapboxToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN as string | undefined;
@@ -495,6 +496,40 @@ export default function MapWorkspace() {
     };
   }, [parcelViewport]);
 
+  // Sold listings: progressively fetch when in listing mode. Same viewport trigger as
+  // active listings so the two layers stay in sync without a separate state machine.
+  const SOLD_PAGE_LIMIT = 5;
+  useEffect(() => {
+    if (requestViewport.zoom < CLUSTER_ZOOM_THRESHOLD) return;
+    const controller = new AbortController();
+    const { west, south, east, north } = requestViewport;
+
+    const loadPages = async () => {
+      for (let pageNum = 1; pageNum <= SOLD_PAGE_LIMIT; pageNum++) {
+        if (controller.signal.aborted) return;
+        try {
+          const page = await getSoldListings(
+            { west, south, east, north, pageNum },
+            { signal: controller.signal },
+          );
+          const incoming = normalizeListings(page.listings ?? []);
+          if (incoming.length === 0) break;
+          setCachedSoldListings((current) => {
+            const merged = new Map(current.map((l) => [l.id, l]));
+            incoming.forEach((l) => merged.set(l.id, l));
+            return Array.from(merged.values());
+          });
+          if ((page.listings ?? []).length < 200) break;
+        } catch {
+          break;
+        }
+      }
+    };
+
+    void loadPages();
+    return () => controller.abort();
+  }, [requestViewport]);
+
   const clusteringEnabled = viewport.zoom < (mapQuery.data?.clusterZoomThreshold ?? CLUSTER_ZOOM_THRESHOLD);
   const clusters = useMemo<Cluster[]>(() => {
     if (!clusteringEnabled) return [];
@@ -507,6 +542,10 @@ export default function MapWorkspace() {
     () => clusteringEnabled ? [] : cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
     [cachedListings, clusteringEnabled, viewport],
   );
+  const soldListings = useMemo(
+    () => clusteringEnabled ? [] : cachedSoldListings.filter((listing) => pointInViewport(listing.point, viewport)),
+    [cachedSoldListings, clusteringEnabled, viewport],
+  );
   const parcels = useMemo(
     () => cachedParcels.filter((parcel) => parcelIntersectsViewport(parcel, viewport)),
     [cachedParcels, viewport],
@@ -514,6 +553,12 @@ export default function MapWorkspace() {
   parcelsRef.current = parcels;
   const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
+  // Parcels that contain a sold listing but no active listing
+  const soldOccupiedParcelIds = useMemo(() => new Set(
+    parcels
+      .filter((parcel) => !occupiedParcelIds.has(parcel.id) && soldListings.some((l) => parcelContains(parcel, l.point)))
+      .map((parcel) => parcel.id),
+  ), [soldListings, parcels, occupiedParcelIds]);
   const listingDetailsQuery = useGetListingDetails(
     {
       mlsNumber: selectedListing?.id ?? '',
@@ -730,16 +775,30 @@ export default function MapWorkspace() {
     const layerGroup = L.layerGroup().addTo(map);
     if (parcelsVisible) {
       L.geoJSON(
-        { type: 'FeatureCollection', features: parcels.map((parcel) => ({ ...parcel.feature, properties: { parcelId: parcel.id, occupied: occupiedParcelIds.has(parcel.id), selected: selectedParcel?.id === parcel.id } })) } as GeoJSON.FeatureCollection,
+        {
+          type: 'FeatureCollection',
+          features: parcels.map((parcel) => ({
+            ...parcel.feature,
+            properties: {
+              parcelId: parcel.id,
+              occupied: occupiedParcelIds.has(parcel.id),
+              soldOccupied: soldOccupiedParcelIds.has(parcel.id),
+              selected: selectedParcel?.id === parcel.id,
+            },
+          })),
+        } as GeoJSON.FeatureCollection,
         {
           style: (feature) => {
             const id = feature?.properties?.parcelId as string | undefined;
             const isNew = Boolean(id && !renderedParcelIdsRef.current.has(id));
+            const sel = feature?.properties?.selected;
+            const occ = feature?.properties?.occupied;
+            const sold = feature?.properties?.soldOccupied;
             return {
-              color: feature?.properties?.selected ? '#a84430' : feature?.properties?.occupied ? '#ae6a4f' : '#2f766e',
-              weight: feature?.properties?.selected ? 2.3 : 1.1,
-              fillColor: feature?.properties?.selected ? '#d95e43' : feature?.properties?.occupied ? '#dc8a62' : '#78b3a0',
-              fillOpacity: feature?.properties?.selected ? 0.52 : feature?.properties?.occupied ? 0.36 : 0.18,
+              color:       sel ? '#a84430' : occ ? '#ae6a4f' : sold ? '#3d7a9e' : '#2f766e',
+              weight:      sel ? 2.3 : 1.1,
+              fillColor:   sel ? '#d95e43' : occ ? '#dc8a62' : sold ? '#6e9fbe' : '#78b3a0',
+              fillOpacity: sel ? 0.52 : occ ? 0.36 : sold ? 0.28 : 0.18,
               className: isNew ? 'parcel-new' : '',
             };
           },
@@ -782,6 +841,24 @@ export default function MapWorkspace() {
           .addTo(layerGroup);
       });
     } else {
+      // Sold listings rendered first so active listings sit on top
+      soldListings.forEach((listing) => {
+        L.circleMarker([listing.point.lat, listing.point.lng], {
+          radius: 5,
+          color: '#d0e4f0',
+          weight: 1.5,
+          fillColor: '#5b8db8',
+          fillOpacity: 0.85,
+        }).on('click', () => {
+          setSelectedListing(listing);
+          setSelectedParcel(null);
+          leafletMapRef.current?.flyTo(
+            [listing.point.lat, listing.point.lng],
+            PARCEL_ZOOM_THRESHOLD,
+            { duration: 0.8 },
+          );
+        }).addTo(layerGroup);
+      });
       listings.forEach((listing) => {
         L.circleMarker([listing.point.lat, listing.point.lng], {
           radius: 7,
@@ -801,7 +878,7 @@ export default function MapWorkspace() {
       });
     }
     leafletLayersRef.current = layerGroup;
-  }, [clusteringEnabled, clusters, listings, mapReady, occupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
+  }, [clusteringEnabled, clusters, listings, soldListings, mapReady, occupiedParcelIds, soldOccupiedParcelIds, parcels, parcelsVisible, renderer, selectedParcel]);
 
   const clearSelection = () => {
     setSelectedListing(null);
@@ -826,9 +903,17 @@ export default function MapWorkspace() {
           <div className="mt-2"><span className="rounded-md border border-[#c9cfc3] bg-[#f7f3e8]/90 px-2.5 py-1.5 font-mono text-[9px] tracking-[.12em] text-[#5d7a72] shadow-sm backdrop-blur">BOUND: {viewport.zoom.toFixed(1)}Z</span></div>
         </div>
 
-        <div className="absolute bottom-5 left-5 z-10 rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/95 p-3 shadow-[var(--shadow-sm)] backdrop-blur-md max-md:bottom-4 max-md:left-4" data-testid="legend-map">
+        <div className="absolute bottom-5 left-5 z-[1000] rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/95 p-3 shadow-[var(--shadow-sm)] backdrop-blur-md max-md:bottom-4 max-md:left-4" data-testid="legend-map">
           <div className="mb-2 flex items-center justify-between gap-8"><span className="font-display text-xs font-semibold">Map key</span><SlidersHorizontal size={14} className="text-[#80978f]" /></div>
-          <div className="space-y-2 text-[11px] text-[#5c746c]"><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-[#f7f3e8] bg-[#d95e43] shadow-sm" />Active MLS listing</div><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#2f766e] bg-[#78b3a0]/60" />Parcel fabric</div><div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#ae6a4f] bg-[#dc8a62]/70" />Listing in parcel</div></div>
+          <div className="space-y-1.5 text-[11px] text-[#5c746c]">
+            <div className="mb-2 font-mono text-[9px] tracking-[.12em] text-[#8fa098]">PINS</div>
+            <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-[#f7f3e8] bg-[#d95e43] shadow-sm" />Active for sale</div>
+            <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-[#d0e4f0] bg-[#5b8db8] shadow-sm" />Recently sold</div>
+            <div className="mb-2 mt-3 font-mono text-[9px] tracking-[.12em] text-[#8fa098]">PARCELS</div>
+            <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#ae6a4f] bg-[#dc8a62]/70" />Active for sale</div>
+            <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#3d7a9e] bg-[#6e9fbe]/70" />Recently sold</div>
+            <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-[#2f766e] bg-[#78b3a0]/60" />No listing</div>
+          </div>
         </div>
 
         {(mapQuery.isFetching || parcelLoading) && <div className="absolute right-5 top-5 z-10 flex items-center gap-2 rounded-full border border-[#c9cfc3] bg-[#f7f3e8]/90 px-3 py-2 font-mono text-[10px] text-[#5c746c] shadow-sm backdrop-blur"><span className="h-1.5 w-1.5 animate-[pulse-dot_1.2s_ease-in-out_infinite] rounded-full bg-[#dca765]" />{parcelLoading ? 'LOADING PARCELS' : 'LOADING RECORDS'}</div>}

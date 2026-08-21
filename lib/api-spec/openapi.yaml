@@ -127,6 +127,56 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /sold-listings:
+    get:
+      operationId: getSoldListings
+      tags: [map]
+      summary: Get a page of sold/unavailable listings for a viewport
+      parameters:
+        - name: west
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: south
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: east
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: north
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: pageNum
+          in: query
+          required: true
+          schema:
+            type: number
+      responses:
+        "200":
+          description: Sold listings page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SoldListingsPage"
+        "400":
+          description: Invalid query
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /parcel-data:
     get:
       operationId: getParcelData
@@ -291,6 +341,23 @@ components:
     ListingDetails:
       type: object
       additionalProperties: true
+    SoldListingsPage:
+      type: object
+      additionalProperties: true
+      properties:
+        listings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        pageNum:
+          type: number
+        fetchedAt:
+          type: string
+      required:
+        - listings
+        - pageNum
+        - fetchedAt
     ParcelPage:
       type: object
       additionalProperties: true
