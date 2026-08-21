@@ -76,6 +76,12 @@ const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): st
   return fallback;
 };
 
+const formatCurrency = (raw: string): string => {
+  const n = parseFloat(String(raw).replace(/[^0-9.-]/g, ''));
+  if (isNaN(n)) return raw;
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+};
+
 const listingAddressFrom = (source: AnyRecord | undefined): string => {
   const street = [
     read(source, ['address.streetNumber']),
@@ -966,8 +972,8 @@ function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, l
     const publicRecordRows = [
       ['APN', read(parcelRecord, ['publicRecord.apn'], '—')],
       ['OWNER', read(parcelRecord, ['publicRecord.ownerFullName'], parcel.owner)],
-      ['ASSESSMENT', read(parcelRecord, ['publicRecord.assessedValue'], '—')],
-      ['TAX AMOUNT', read(parcelRecord, ['publicRecord.taxAmount'], '—')],
+      ['ASSESSMENT', formatCurrency(read(parcelRecord, ['publicRecord.assessedValue'], '—'))],
+      ['TAX AMOUNT', formatCurrency(read(parcelRecord, ['publicRecord.taxAmount'], '—'))],
       ['YEAR BUILT', read(parcelRecord, ['publicRecord.yearBuiltActual'], '—')],
       ['BUILDING SF', read(parcelRecord, ['publicRecord.totalBuildingSqft'], '—')],
       ['ZONING', read(parcelRecord, ['publicRecord.zoningCode'], '—')],
@@ -987,8 +993,8 @@ function PublicRecordSection({ listingDetails, loading }: { listingDetails?: Any
     ['APN',           read(pr, ['apn'])],
     ['COUNTY',        read(loc, ['address.area'])],
     ['OWNER',         read(pr, ['ownerFullName'])],
-    ['ASSESSMENT',    read(pr, ['assessedValue'])],
-    ['TAX AMOUNT',    read(pr, ['taxAmount'])],
+    ['ASSESSMENT',    formatCurrency(read(pr, ['assessedValue']))],
+    ['TAX AMOUNT',    formatCurrency(read(pr, ['taxAmount']))],
     ['YEAR BUILT',    read(pr, ['yearBuiltActual'])],
     ['LOT SF',        read(pr, ['lotSizeSqft', 'lotSizeArea'])],
     ['BUILDING SF',   read(pr, ['totalBuildingSqft'])],
