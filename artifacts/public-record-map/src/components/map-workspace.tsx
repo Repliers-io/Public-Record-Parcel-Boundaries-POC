@@ -764,7 +764,7 @@ export default function MapWorkspace() {
           setSelectedParcel(null);
           mapRef.current?.flyTo({
             center: [listings[index].point.lng, listings[index].point.lat],
-            zoom: PARCEL_ZOOM_THRESHOLD,
+            zoom: Math.max(mapRef.current.getZoom(), PARCEL_ZOOM_THRESHOLD),
             duration: 800,
           });
         };
@@ -825,7 +825,7 @@ export default function MapWorkspace() {
                 setSelectedParcel(null);
                 leafletMapRef.current?.flyTo(
                   [containedListing.point.lat, containedListing.point.lng],
-                  PARCEL_ZOOM_THRESHOLD,
+                  Math.max(leafletMapRef.current.getZoom(), PARCEL_ZOOM_THRESHOLD),
                   { duration: 0.6 },
                 );
               } else {
@@ -877,7 +877,7 @@ export default function MapWorkspace() {
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
             [listing.point.lat, listing.point.lng],
-            PARCEL_ZOOM_THRESHOLD,
+            Math.max(leafletMapRef.current.getZoom(), PARCEL_ZOOM_THRESHOLD),
             { duration: 0.8 },
           );
         }).addTo(layerGroup);
@@ -894,7 +894,7 @@ export default function MapWorkspace() {
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
             [listing.point.lat, listing.point.lng],
-            PARCEL_ZOOM_THRESHOLD,
+            Math.max(leafletMapRef.current.getZoom(), PARCEL_ZOOM_THRESHOLD),
             { duration: 0.8 },
           );
         }).addTo(layerGroup);
