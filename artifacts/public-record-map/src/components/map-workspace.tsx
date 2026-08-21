@@ -864,8 +864,8 @@ export default function MapWorkspace() {
           .addTo(layerGroup);
       });
     } else {
-      // Sold listings rendered first so active listings sit on top
-      soldListings.forEach((listing) => {
+      // Sold pins only shown alongside parcel boundaries
+      if (requestViewport.zoom >= PARCEL_ZOOM_THRESHOLD) soldListings.forEach((listing) => {
         L.circleMarker([listing.point.lat, listing.point.lng], {
           radius: 5,
           color: '#d0e4f0',
