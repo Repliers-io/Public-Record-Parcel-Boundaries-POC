@@ -52,7 +52,7 @@ type Parcel = {
 
 const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
 const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
-const PARCEL_ZOOM_THRESHOLD = 14;
+const PARCEL_ZOOM_THRESHOLD = 16;
 const PARCEL_NEARBY_PAGE_COUNT = 3;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 
