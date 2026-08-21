@@ -962,6 +962,43 @@ function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, l
   return null;
 }
 
+function PublicRecordSection({ listingDetails, loading }: { listingDetails?: AnyRecord; loading: boolean }) {
+  if (loading) return null;
+  const locations = Array.isArray(listingDetails?.locations) ? listingDetails.locations as AnyRecord[] : [];
+  const loc = locations[0] as AnyRecord | undefined;
+  if (!loc) return null;
+  const pr = (loc.publicRecord ?? {}) as AnyRecord;
+  const rows = [
+    ['APN',           read(pr, ['apn'])],
+    ['COUNTY',        read(loc, ['address.area'])],
+    ['OWNER',         read(pr, ['ownerFullName'])],
+    ['ASSESSMENT',    read(pr, ['assessedValue'])],
+    ['TAX AMOUNT',    read(pr, ['taxAmount'])],
+    ['YEAR BUILT',    read(pr, ['yearBuiltActual'])],
+    ['LOT SF',        read(pr, ['lotSizeSqft', 'lotSizeArea'])],
+    ['BUILDING SF',   read(pr, ['totalBuildingSqft'])],
+    ['ZONING',        read(pr, ['zoningCode'])],
+    ['LEGAL DESC',    read(pr, ['legalDescriptionFull'])],
+    ['SUBDIVISION',   read(pr, ['subdivision'])],
+  ].filter(([, v]) => v && v !== '—' && v !== 'Owner withheld');
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-6">
+      <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[.14em] text-[#4d7a72]">
+        <Building2 size={11} />PUBLIC RECORD
+      </div>
+      <div className="mt-2 space-y-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#e4eeeb] px-3 py-2">
+            <span className="shrink-0 font-mono text-[9px] tracking-[.1em] text-[#4d7a72]">{label}</span>
+            <span className="truncate text-right text-xs font-semibold text-[#214d45]">{value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ListingInspector({ listing, listingDetails, loading, error, onClear }: { listing: Listing; listingDetails?: AnyRecord; loading: boolean; error: boolean; onClear: () => void }) {
   const [photoIndex, setPhotoIndex] = useState(0);
   useEffect(() => { setPhotoIndex(0); }, [listing.id]);
@@ -996,6 +1033,7 @@ function ListingInspector({ listing, listingDetails, loading, error, onClear }: 
       <div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', beds], ['BATHS', baths], ['SQ FT', sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div>
       <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">MLS RECORD DETAILS</div>{loading ? <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">Loading verified listing details…</div> : error ? <div className="mt-2 rounded-md bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b]">Additional listing details are temporarily unavailable.</div> : <div className="mt-2 space-y-2">{[['PROPERTY TYPE', propertyType], ['YEAR BUILT', yearBuilt]].filter(([, value]) => value !== '—').map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div>}</div>
       {description && <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">DESCRIPTION</div><p className="mt-2 text-xs leading-5 text-[#54736a]">{description}</p></div>}
+      <PublicRecordSection listingDetails={listingDetails} loading={loading} />
       <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">COORDINATES</div><div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 font-mono text-[11px] text-[#54736a]">{listing.point.lat.toFixed(5)}° N <span className="px-1 text-[#9aaca3]">/</span> {Math.abs(listing.point.lng).toFixed(5)}° W</div></div>
       <button type="button" onClick={onClear} className="mt-6 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-selection"><X size={14} />Clear selection</button>
     </div>

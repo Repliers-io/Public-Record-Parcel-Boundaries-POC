@@ -24,7 +24,7 @@ router.get("/listing-details", async (req, res): Promise<void> => {
 
   try {
     const response = await fetch(
-      `${REPLIERS_BASE_URL}/listings/${encodeURIComponent(query.data.mlsNumber)}?${new URLSearchParams({ boardId: query.data.boardId }).toString()}`,
+      `${REPLIERS_BASE_URL}/listings/${encodeURIComponent(query.data.mlsNumber)}?${new URLSearchParams({ boardId: query.data.boardId, locations: "true", locationsSource: "PublicRecord" }).toString()}`,
       {
         headers: {
           Accept: "application/json",
