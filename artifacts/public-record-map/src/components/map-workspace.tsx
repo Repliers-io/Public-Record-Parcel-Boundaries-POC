@@ -69,8 +69,8 @@ type Cluster = {
   bounds: { north: number; south: number; east: number; west: number };
 };
 
-const ATLANTA: Point = { lng: -84.388, lat: 33.749 };
-const DEFAULT_VIEWPORT: Viewport = { ...ATLANTA, west: -84.57, south: 33.62, east: -84.22, north: 33.89, zoom: 10.6 };
+const AUSTIN: Point = { lng: -97.7431, lat: 30.2672 };
+const DEFAULT_VIEWPORT: Viewport = { ...AUSTIN, west: -98.1, south: 29.95, east: -97.35, north: 30.55, zoom: 10.6 };
 const CLUSTER_ZOOM_THRESHOLD = 15;
 const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_NEARBY_PAGE_COUNT = 10;
@@ -727,10 +727,10 @@ export default function MapWorkspace() {
   const searchLocation = (event: FormEvent) => {
     event.preventDefault();
     if (suggestions.length > 0) { handleSelectLocation(suggestions[0]); return; }
-    // Fallback: fly to Atlanta if query mentions it
-    if (search.toLowerCase().includes('atlanta')) {
-      mapRef.current?.flyTo({ center: [ATLANTA.lng, ATLANTA.lat], zoom: 11.8, duration: 1100 });
-      leafletMapRef.current?.flyTo([ATLANTA.lat, ATLANTA.lng], 11.8, { duration: 1.1 });
+    // Fallback: fly to Austin if query mentions it
+    if (search.toLowerCase().includes('austin')) {
+      mapRef.current?.flyTo({ center: [AUSTIN.lng, AUSTIN.lat], zoom: 11.8, duration: 1100 });
+      leafletMapRef.current?.flyTo([AUSTIN.lat, AUSTIN.lng], 11.8, { duration: 1.1 });
     }
   };
 
@@ -1104,9 +1104,9 @@ export default function MapWorkspace() {
 
 function OverviewPanel({ listings, parcels, parcelsVisible, parcelLoading, threshold, onSelectListing }: { listings: Listing[]; parcels: Parcel[]; parcelsVisible: boolean; parcelLoading: boolean; threshold: number; onSelectListing: (listing: Listing) => void }) {
   return <div className="flex-1 overflow-y-auto px-5 py-5">
-    <div className="rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex items-center gap-2 text-[#276d64]"><Activity size={16} /><span className="font-mono text-[10px] tracking-[.13em]">CURRENT VIEWPORT</span></div><div className="mt-4 flex items-end justify-between"><div><div className="font-display text-4xl font-semibold tracking-[-.06em] count-in" data-testid="text-listing-count">{listings.length}</div><div className="mt-1 text-xs text-[#6e867e]">MLS records in view</div></div><div className="text-right font-mono text-[10px] leading-5 text-[#7d948d]">ATLANTA<br />{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()}</div></div></div>
+    <div className="rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex items-center gap-2 text-[#276d64]"><Activity size={16} /><span className="font-mono text-[10px] tracking-[.13em]">CURRENT VIEWPORT</span></div><div className="mt-4 flex items-end justify-between"><div><div className="font-display text-4xl font-semibold tracking-[-.06em] count-in" data-testid="text-listing-count">{listings.length}</div><div className="mt-1 text-xs text-[#6e867e]">MLS records in view</div></div><div className="text-right font-mono text-[10px] leading-5 text-[#7d948d]">AUSTIN<br />{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()}</div></div></div>
     <div className="mt-6 flex items-center justify-between"><span className="font-mono text-[10px] tracking-[.14em] text-[#789087]">LISTING ACTIVITY</span><span className="rounded-full bg-[#e5eee7] px-2 py-1 font-mono text-[9px] text-[#397667]">LIVE</span></div>
-    {listings.length === 0 ? <div className="py-12 text-center"><div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#e8e3d6] text-[#789087]"><Database size={18} /></div><div className="mt-3 font-display text-sm font-semibold">No listings in view</div><p className="mt-1 text-xs leading-5 text-[#799087]">Pan the map to scan another part of metro Atlanta.</p></div> : <div className="mt-3 space-y-2">{listings.slice(0, 8).map((listing) => <button key={listing.id} type="button" onClick={() => onSelectListing(listing)} className="group w-full rounded-lg border border-[#ded8ca] bg-[#fbf8f0] p-3 text-left transition hover:-translate-y-0.5 hover:border-[#8fbaab] hover:shadow-[var(--shadow-sm)]" data-testid={`card-listing-${listing.id}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold text-[#24434a]">{listing.address}</div><div className="mt-1 font-mono text-[10px] text-[#80968e]">{listing.id} · {listing.status}</div></div><span className="shrink-0 font-display text-sm font-semibold text-[#b75d45]">{listing.price}</span></div><div className="mt-3 flex gap-4 font-mono text-[10px] text-[#789087]"><span>{listing.beds} BD</span><span>{listing.baths} BA</span><span>{listing.sqft} SF</span></div></button>)}</div>}
+    {listings.length === 0 ? <div className="py-12 text-center"><div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#e8e3d6] text-[#789087]"><Database size={18} /></div><div className="mt-3 font-display text-sm font-semibold">No listings in view</div><p className="mt-1 text-xs leading-5 text-[#799087]">Pan the map to scan another part of metro Austin.</p></div> : <div className="mt-3 space-y-2">{listings.slice(0, 8).map((listing) => <button key={listing.id} type="button" onClick={() => onSelectListing(listing)} className="group w-full rounded-lg border border-[#ded8ca] bg-[#fbf8f0] p-3 text-left transition hover:-translate-y-0.5 hover:border-[#8fbaab] hover:shadow-[var(--shadow-sm)]" data-testid={`card-listing-${listing.id}`}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="truncate text-sm font-semibold text-[#24434a]">{listing.address}</div><div className="mt-1 font-mono text-[10px] text-[#80968e]">{listing.id} · {listing.status}</div></div><span className="shrink-0 font-display text-sm font-semibold text-[#b75d45]">{listing.price}</span></div><div className="mt-3 flex gap-4 font-mono text-[10px] text-[#789087]"><span>{listing.beds} BD</span><span>{listing.baths} BA</span><span>{listing.sqft} SF</span></div></button>)}</div>}
     <div className="mt-7 border-t border-[#d8d2c3] pt-5"><div className="flex items-center justify-between"><span className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL FABRIC</span><span className={`font-mono text-[9px] ${parcelsVisible ? 'text-[#397667]' : 'text-[#aa7559]'}`}>{parcelsVisible ? parcelLoading ? `${parcels.length} · LOADING` : `${parcels.length} LOADED` : `ZOOM ≥ ${threshold}`}</span></div><p className="mt-2 text-xs leading-5 text-[#789087]">{parcelsVisible ? 'Parcel geometry is active. Terracotta fill marks land with MLS activity.' : 'Zoom closer to inspect parcel geometry and listing-to-land relationships.'}</p></div>
   </div>;
 }
