@@ -193,6 +193,12 @@ paths:
           required: true
           schema:
             type: number
+        - name: map
+          in: query
+          required: true
+          description: JSON-encoded polygon containing the current map viewport
+          schema:
+            type: string
         - name: pageNum
           in: query
           required: true

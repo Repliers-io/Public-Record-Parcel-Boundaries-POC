@@ -91,6 +91,10 @@ pageNum: number;
 export type GetParcelDataParams = {
 lat: number;
 long: number;
+/**
+ * JSON-encoded polygon containing the current map viewport
+ */
+map: string;
 pageNum: number;
 };
 

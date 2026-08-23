@@ -2,3 +2,4 @@
 - [OpenAPI integer codegen](openapi-integer-codegen.md) — This workspace's Zod generator cannot emit integer schemas; validate whole-number semantics in routes.
 - [Cluster vs listing coverage cache](cluster-coverage-cache.md) — Coverage caching must be mode-aware; cluster and listing responses must never be treated as interchangeable.
 - [Repliers cluster precision](repliers-cluster-precision.md) — clusterPrecision = Math.round(zoom + 2) is required; omitting it collapses all listings into one cluster.
+- [Parcel viewport coverage](parcel-viewport-coverage.md) — never infer complete parcel coverage from the union of fetched geometry bounds; sparse results can mask visible gaps.

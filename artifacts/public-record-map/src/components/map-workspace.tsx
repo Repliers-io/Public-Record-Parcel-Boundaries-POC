@@ -74,9 +74,11 @@ const DEFAULT_VIEWPORT: Viewport = { ...AUSTIN, west: -98.1, south: 29.95, east:
 const CLUSTER_ZOOM_THRESHOLD = 15;
 const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_NEARBY_PAGE_COUNT = 10;
+const PARCEL_RESULTS_PER_PAGE = 300;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
-// Re-fetch parcels when the map centre moves more than this many degrees (~400 m)
-const PARCEL_REFETCH_RADIUS_DEG = 0.004;
+// Re-fetch parcels when the map centre moves more than this many degrees (~200 m)
+// so a smaller pan cannot expose an unrequested edge of the parcel fabric.
+const PARCEL_REFETCH_RADIUS_DEG = 0.002;
 // Drip-feed each API page in sub-chunks so boundaries appear progressively
 const PARCEL_CHUNK_SIZE = 25;
 const PARCEL_CHUNK_DELAY_MS = 50;
@@ -138,6 +140,14 @@ const expandViewport = (viewport: Viewport, padding = 0.35): Viewport => {
   };
 };
 
+const viewportMapParam = (viewport: Viewport) =>
+  JSON.stringify([[
+    [viewport.west, viewport.north],
+    [viewport.east, viewport.north],
+    [viewport.east, viewport.south],
+    [viewport.west, viewport.south],
+  ]]);
+
 const pointInViewport = (point: Point, viewport: Viewport) =>
   point.lng >= viewport.west &&
   point.lng <= viewport.east &&
@@ -174,27 +184,6 @@ const parcelIntersectsViewport = (parcel: Parcel, viewport: Viewport) => {
     bounds.west <= viewport.east &&
     bounds.north >= viewport.south &&
     bounds.south <= viewport.north,
-  );
-};
-
-const parcelsReachViewport = (parcels: Parcel[], viewport: Viewport) => {
-  const combined = parcels.reduce<Pick<Viewport, 'west' | 'south' | 'east' | 'north'> | null>((bounds, parcel) => {
-    const parcelBounds = geometryBounds(parcel.feature.geometry);
-    if (!parcelBounds) return bounds;
-    if (!bounds) return parcelBounds;
-    return {
-      west: Math.min(bounds.west, parcelBounds.west),
-      south: Math.min(bounds.south, parcelBounds.south),
-      east: Math.max(bounds.east, parcelBounds.east),
-      north: Math.max(bounds.north, parcelBounds.north),
-    };
-  }, null);
-  return Boolean(
-    combined &&
-    combined.west <= viewport.west &&
-    combined.south <= viewport.south &&
-    combined.east >= viewport.east &&
-    combined.north >= viewport.north,
   );
 };
 
@@ -548,7 +537,7 @@ export default function MapWorkspace() {
           let page;
           try {
             page = await getParcelData(
-              { lat: sourcePoint.lat, long: sourcePoint.lng, pageNum },
+              { lat: sourcePoint.lat, long: sourcePoint.lng, map: viewportMapParam(parcelViewport), pageNum },
               { signal: pageController.signal },
             );
           } finally {
@@ -577,17 +566,10 @@ export default function MapWorkspace() {
           }
           if (pageNum === 1) setParcelLoading(false);
 
-          // Stop if this page returned parcels but none of them intersect the
-          // viewport — the API has moved beyond the visible area.
-          const pageHasViewportParcels =
-            parsedParcels.length === 0 ||
-            parsedParcels.some((p) => parcelIntersectsViewport(p, viewport));
-
           if (
-            parcelsReachViewport(Array.from(batchParcels.values()), viewport) ||
             page.parcels.length === 0 ||
-            batchParcels.size === uniqueCountBeforePage ||
-            !pageHasViewportParcels
+            page.parcels.length < PARCEL_RESULTS_PER_PAGE ||
+            batchParcels.size === uniqueCountBeforePage
           ) {
             break;
           }

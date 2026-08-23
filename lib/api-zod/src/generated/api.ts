@@ -87,6 +87,7 @@ export const GetSoldListingsResponse = zod.object({
 export const GetParcelDataQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "long": zod.coerce.number(),
+  "map": zod.coerce.string().describe('JSON-encoded polygon containing the current map viewport'),
   "pageNum": zod.coerce.number()
 })
 

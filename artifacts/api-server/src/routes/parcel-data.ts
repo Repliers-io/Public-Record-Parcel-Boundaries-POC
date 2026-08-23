@@ -36,10 +36,11 @@ router.get("/parcel-data", async (req, res): Promise<void> => {
     return;
   }
 
-  const { lat, long, pageNum } = query.data;
+  const { lat, long, map, pageNum } = query.data;
   const params = new URLSearchParams({
     lat: String(lat),
     long: String(long),
+    map,
     source: "PublicRecord",
     fields: PARCEL_FIELDS,
     resultsPerPage: String(PARCEL_PAGE_SIZE),
