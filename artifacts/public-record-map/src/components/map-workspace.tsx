@@ -304,6 +304,61 @@ const canUseWebGL = () => {
   }
 };
 
+function ParcelBoundaryMap({ parcel, listing, mapboxToken }: { parcel: Parcel | null; listing?: Listing | null; mapboxToken?: string }) {
+  const mapContainer = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!mapContainer.current || !parcel) return;
+    const map = L.map(mapContainer.current, {
+      zoomControl: false,
+      scrollWheelZoom: false,
+      dragging: false,
+      doubleClickZoom: false,
+      touchZoom: false,
+      boxZoom: false,
+      keyboard: false,
+    });
+    map.setView([parcel.sourcePoint.lat, parcel.sourcePoint.lng], 16, { animate: false });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 20,
+      attribution: '© OpenStreetMap',
+    }).addTo(map);
+    if (mapboxToken) {
+      L.tileLayer(
+        `https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(mapboxToken)}`,
+        { maxZoom: 20, attribution: '© Mapbox' },
+      ).addTo(map);
+    }
+    const boundary = L.geoJSON(parcel.feature as unknown as GeoJSON.GeoJsonObject, {
+      style: {
+        color: '#a84430',
+        weight: 2.5,
+        fillColor: '#d95e43',
+        fillOpacity: 0.28,
+      },
+    }).addTo(map);
+    if (listing) {
+      L.circleMarker([listing.point.lat, listing.point.lng], {
+        radius: 5,
+        color: '#fff8ed',
+        weight: 2,
+        fillColor: '#d95e43',
+        fillOpacity: 1,
+      }).addTo(map);
+    }
+    const bounds = boundary.getBounds();
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], maxZoom: 18 });
+    window.setTimeout(() => map.invalidateSize(), 0);
+    return () => { map.remove(); };
+  }, [listing, mapboxToken, parcel]);
+
+  if (!parcel) {
+    return <div className="mt-2 flex h-44 items-center justify-center rounded-lg border border-dashed border-[#c9cfc3] bg-[#efebe0] px-5 text-center text-xs leading-5 text-[#718980]">Parcel boundary loading…</div>;
+  }
+
+  return <div ref={mapContainer} className="mt-2 h-44 overflow-hidden rounded-lg border border-[#d8d2c3] bg-[#dfe7df]" data-testid="parcel-boundary-map" aria-label="Parcel boundary map" />;
+}
+
 function MapSkeleton() {
   return <div className="absolute inset-0 overflow-hidden bg-[#dfe7df]">
     <div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(28deg, transparent 48%, #b5c5bc 49%, transparent 50%), linear-gradient(117deg, transparent 48%, #c1cdc1 49%, transparent 50%)', backgroundSize: '190px 150px, 240px 190px' }} />
@@ -599,6 +654,10 @@ export default function MapWorkspace() {
       .filter((parcel) => !occupiedParcelIds.has(parcel.id) && soldListings.some((l) => parcelContains(parcel, l.point)))
       .map((parcel) => parcel.id),
   ), [soldListings, parcels, occupiedParcelIds]);
+  const selectedListingParcel = useMemo(
+    () => selectedListing ? parcels.find((parcel) => parcelContains(parcel, selectedListing.point)) ?? null : null,
+    [parcels, selectedListing],
+  );
   const listingDetailsQuery = useGetListingDetails(
     {
       mlsNumber: selectedListing?.id ?? '',
@@ -1097,7 +1156,7 @@ export default function MapWorkspace() {
 
     {selected && <aside className="inspector-drawer absolute inset-y-0 right-0 z-[1200] flex min-h-0 w-[min(345px,calc(100vw-24px))] flex-col border-l border-[#d8d2c3] bg-[#f7f3e8] shadow-[var(--shadow-lg)]">
       <div className="flex min-h-[76px] items-center justify-between border-b border-[#d8d2c3] px-5"><div><div className="font-mono text-[9px] tracking-[.17em] text-[#789087]">INSPECTOR</div><div className="mt-1 font-display text-base font-semibold">Selected record</div></div><button type="button" onClick={clearSelection} className="rounded-md p-2 text-[#729087] hover:bg-[#e9e4d8]" aria-label="Close details" data-testid="button-close-details"><X size={18} /></button></div>
-      <DetailPanel listing={selectedListing} parcel={selectedParcel} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelDetails={parcelDetailsQuery.data as AnyRecord | undefined} parcelDetailsLoading={parcelDetailsQuery.isLoading} parcelDetailsError={parcelDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} />
+      <DetailPanel listing={selectedListing} parcel={selectedParcel} listingParcel={selectedListingParcel} mapboxToken={mapboxToken} listingDetails={listingDetailsQuery.data as AnyRecord | undefined} listingDetailsLoading={listingDetailsQuery.isLoading} listingDetailsError={listingDetailsQuery.isError} parcelDetails={parcelDetailsQuery.data as AnyRecord | undefined} parcelDetailsLoading={parcelDetailsQuery.isLoading} parcelDetailsError={parcelDetailsQuery.isError} parcelHasListing={selectedParcelHasListing} onClear={clearSelection} />
     </aside>}
   </main>;
 }
@@ -1111,14 +1170,14 @@ function OverviewPanel({ listings, parcels, parcelsVisible, parcelLoading, thres
   </div>;
 }
 
-function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, listingDetailsError, parcelDetails, parcelDetailsLoading, parcelDetailsError, parcelHasListing, onClear }: { listing: Listing | null; parcel: Parcel | null; listingDetails?: AnyRecord; listingDetailsLoading: boolean; listingDetailsError: boolean; parcelDetails?: AnyRecord; parcelDetailsLoading: boolean; parcelDetailsError: boolean; parcelHasListing: boolean; onClear: () => void }) {
-  if (hasListing(listing)) return <ListingInspector listing={listing as Listing} listingDetails={listingDetails} loading={listingDetailsLoading} error={listingDetailsError} onClear={onClear} />;
+function DetailPanel({ listing, parcel, listingParcel, mapboxToken, listingDetails, listingDetailsLoading, listingDetailsError, parcelDetails, parcelDetailsLoading, parcelDetailsError, parcelHasListing, onClear }: { listing: Listing | null; parcel: Parcel | null; listingParcel: Parcel | null; mapboxToken?: string; listingDetails?: AnyRecord; listingDetailsLoading: boolean; listingDetailsError: boolean; parcelDetails?: AnyRecord; parcelDetailsLoading: boolean; parcelDetailsError: boolean; parcelHasListing: boolean; onClear: () => void }) {
+  if (hasListing(listing)) return <ListingInspector listing={listing as Listing} parcel={listingParcel} mapboxToken={mapboxToken} listingDetails={listingDetails} loading={listingDetailsLoading} error={listingDetailsError} onClear={onClear} />;
   if (listing) {
     const propertyType = read(listingDetails, ['details.propertyType', 'propertyType'], '—');
     const yearBuilt = read(listingDetails, ['details.yearBuilt', 'yearBuilt'], '—');
     const lotSize = read(listingDetails, ['lot.sqft', 'lot.size', 'lotSize'], '—');
     const listingRows = [['PROPERTY TYPE', propertyType], ['YEAR BUILT', yearBuilt], ['LOT SIZE', lotSize]].filter(([, value]) => value !== '—');
-    return <div className="flex-1 overflow-y-auto"><div className="relative h-28 overflow-hidden bg-[#214d52]"><div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(135deg, transparent 48%, #75a998 49%, transparent 50%), linear-gradient(45deg, transparent 48%, #326d6c 49%, transparent 50%)', backgroundSize: '48px 48px' }} /><div className="absolute bottom-4 left-5 font-mono text-[10px] tracking-[.16em] text-[#b7d5c6]">MLS LISTING / {listing.status.toUpperCase()}</div></div><div className="px-5 py-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold leading-tight">{listing.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{listing.id}{listing.boardId ? ` · BOARD ${listing.boardId}` : ''}</div></div><div className="rounded-full bg-[#f2d4c6] px-2 py-1 font-mono text-[9px] text-[#a3503b]">{listing.status}</div></div><div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div><div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', listing.beds], ['BATHS', listing.baths], ['SQ FT', listing.sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">MLS RECORD DETAILS</div>{listingDetailsLoading ? <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">Loading verified listing details…</div> : listingDetailsError ? <div className="mt-2 rounded-md bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b]">Additional listing details are temporarily unavailable.</div> : listingRows.length > 0 ? <div className="mt-2 space-y-2">{listingRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional fields were supplied for this listing.</div>}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">COORDINATES</div><div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 font-mono text-[11px] text-[#54736a]">{listing.point.lat.toFixed(5)}° N <span className="px-1 text-[#9aaca3]">/</span> {Math.abs(listing.point.lng).toFixed(5)}° W</div></div><div className="mt-7 rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex gap-2"><Sparkles size={15} className="mt-0.5 text-[#bd7c4f]" /><div><div className="text-xs font-semibold">Land context</div><p className="mt-1 text-xs leading-5 text-[#718980]">Zoom to street level, then select a parcel to inspect its public-record fields.</p></div></div></div><button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-selection"><X size={14} />Clear selection</button></div></div>;
+     return <div className="flex-1 overflow-y-auto"><div className="relative h-28 overflow-hidden bg-[#214d52]"><div className="absolute inset-0 opacity-40" style={{ backgroundImage: 'linear-gradient(135deg, transparent 48%, #75a998 49%, transparent 50%), linear-gradient(45deg, transparent 48%, #326d6c 49%, transparent 50%)', backgroundSize: '48px 48px' }} /><div className="absolute bottom-4 left-5 font-mono text-[10px] tracking-[.16em] text-[#b7d5c6]">MLS LISTING / {listing.status.toUpperCase()}</div></div><div className="px-5 py-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-display text-xl font-semibold leading-tight">{listing.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{listing.id}{listing.boardId ? ` · BOARD ${listing.boardId}` : ''}</div></div><div className="rounded-full bg-[#f2d4c6] px-2 py-1 font-mono text-[9px] text-[#a3503b]">{listing.status}</div></div><div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div><div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', listing.beds], ['BATHS', listing.baths], ['SQ FT', listing.sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={listingParcel} listing={listing} mapboxToken={mapboxToken} /></div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">MLS RECORD DETAILS</div>{listingDetailsLoading ? <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">Loading verified listing details…</div> : listingDetailsError ? <div className="mt-2 rounded-md bg-[#fff1ea] px-3 py-2 text-xs text-[#9d4f3b]">Additional listing details are temporarily unavailable.</div> : listingRows.length > 0 ? <div className="mt-2 space-y-2">{listingRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional fields were supplied for this listing.</div>}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">COORDINATES</div><div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 font-mono text-[11px] text-[#54736a]">{listing.point.lat.toFixed(5)}° N <span className="px-1 text-[#9aaca3]">/</span> {Math.abs(listing.point.lng).toFixed(5)}° W</div></div><div className="mt-7 rounded-lg border border-[#d8d2c3] bg-[#f0ece1] p-4"><div className="flex gap-2"><Sparkles size={15} className="mt-0.5 text-[#bd7c4f]" /><div><div className="text-xs font-semibold">Land context</div><p className="mt-1 text-xs leading-5 text-[#718980]">Zoom to street level, then select a parcel to inspect its public-record fields.</p></div></div></div><button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-selection"><X size={14} />Clear selection</button></div></div>;
   }
   if (parcel) {
     const parcelRecord = parcelDetails ?? parcel.raw;
@@ -1131,7 +1190,7 @@ function DetailPanel({ listing, parcel, listingDetails, listingDetailsLoading, l
       ['BUILDING SF', read(parcelRecord, ['publicRecord.totalBuildingSqft'], '—')],
       ['ZONING', read(parcelRecord, ['publicRecord.zoningCode'], '—')],
     ].filter(([, value]) => value !== '—' && value !== 'Owner withheld');
-    return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse]].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
+     return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse]].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} mapboxToken={mapboxToken} /></div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5 text-[#a3503b]" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
   }
   return null;
 }
@@ -1173,7 +1232,7 @@ function PublicRecordSection({ listingDetails, loading }: { listingDetails?: Any
   );
 }
 
-function ListingInspector({ listing, listingDetails, loading, error, onClear }: { listing: Listing; listingDetails?: AnyRecord; loading: boolean; error: boolean; onClear: () => void }) {
+function ListingInspector({ listing, parcel, mapboxToken, listingDetails, loading, error, onClear }: { listing: Listing; parcel: Parcel | null; mapboxToken?: string; listingDetails?: AnyRecord; loading: boolean; error: boolean; onClear: () => void }) {
   const [photoIndex, setPhotoIndex] = useState(0);
   useEffect(() => { setPhotoIndex(0); }, [listing.id]);
 
@@ -1215,6 +1274,7 @@ function ListingInspector({ listing, listingDetails, loading, error, onClear }: 
         <div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div>
       )}
       <div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', beds], ['BATHS', baths], ['SQ FT', sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div>
+      <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} listing={listing} mapboxToken={mapboxToken} /></div>
       {listing.lastStatus === 'Sld' && !loading && (() => {
         const fmtDate = (raw: string) => { const d = new Date(raw); return isNaN(d.getTime()) ? raw : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); };
         const soldDate = (() => { const v = read(listingDetails ?? {}, ['soldDate']); return v ? fmtDate(v) : ''; })();
