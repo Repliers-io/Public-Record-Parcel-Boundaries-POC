@@ -274,6 +274,34 @@ const normalizeParcels = (items: unknown[], sourcePoint: Point): Parcel[] => ite
 // geometry to the map renderer.
 const geometryFingerprint = (parcel: Parcel) => JSON.stringify(parcel.feature.geometry);
 
+const ringAreaSqMeters = (ring: number[][]) => {
+  if (ring.length < 3) return 0;
+  const earthRadiusMeters = 6_378_137;
+  let area = 0;
+  for (let index = 0; index < ring.length; index += 1) {
+    const current = ring[index];
+    const next = ring[(index + 1) % ring.length];
+    const currentLng = (current[0] * Math.PI) / 180;
+    const nextLng = (next[0] * Math.PI) / 180;
+    const currentLat = (current[1] * Math.PI) / 180;
+    const nextLat = (next[1] * Math.PI) / 180;
+    area += (nextLng - currentLng) * (2 + Math.sin(currentLat) + Math.sin(nextLat));
+  }
+  return Math.abs(area * earthRadiusMeters ** 2 / 2);
+};
+
+const geometryAreaSqMeters = (geometry: ParcelGeometry) => {
+  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  return polygons.reduce(
+    (total, polygon) => total + Math.max(0, ringAreaSqMeters(polygon[0]) - polygon.slice(1).reduce((holes, hole) => holes + ringAreaSqMeters(hole), 0)),
+    0,
+  );
+};
+
+const parcelAreaSqFeet = (parcel: Parcel) => Math.round(geometryAreaSqMeters(parcel.feature.geometry) * 10.7639104167);
+
+const formatSquareFeet = (squareFeet: number) => `${new Intl.NumberFormat('en-US').format(squareFeet)} SF`;
+
 const pointInRing = (point: Point, ring: number[][]) => {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -1181,6 +1209,7 @@ function DetailPanel({ listing, parcel, listingParcel, mapboxToken, listingDetai
   }
   if (parcel) {
     const parcelRecord = parcelDetails ?? parcel.raw;
+    const boundaryLotSize = formatSquareFeet(parcelAreaSqFeet(parcel));
     const publicRecordRows = [
       ['APN', read(parcelRecord, ['publicRecord.apn'], '—')],
       ['OWNER', read(parcelRecord, ['publicRecord.ownerFullName'], parcel.owner)],
@@ -1190,7 +1219,7 @@ function DetailPanel({ listing, parcel, listingParcel, mapboxToken, listingDetai
       ['BUILDING SF', read(parcelRecord, ['publicRecord.totalBuildingSqft'], '—')],
       ['ZONING', read(parcelRecord, ['publicRecord.zoningCode'], '—')],
     ].filter(([, value]) => value !== '—' && value !== 'Owner withheld');
-     return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['LAND USE', parcel.landUse]].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} mapboxToken={mapboxToken} /></div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5 text-[#a3503b]" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
+     return <div className="flex-1 overflow-y-auto"><div className="border-b border-[#d8d2c3] bg-[#f7e6dc] px-5 py-6"><div className="flex items-center gap-2 font-mono text-[10px] tracking-[.16em] text-[#a3503b]"><Building2 size={14} />PUBLIC RECORD / SELECTED PARCEL</div><h2 className="mt-4 font-display text-xl font-semibold leading-tight">{parcel.address}</h2><div className="mt-1 font-mono text-[10px] text-[#789087]">{parcel.id}</div></div><div className="px-5 py-5"><div className="grid grid-cols-2 gap-3">{[['ACREAGE', parcel.acreage], ['BOUNDARY SF', boundaryLotSize], ['LAND USE', parcel.landUse]].map(([label, value]) => <div key={label} className="rounded-md bg-[#efebe0] p-3"><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 truncate text-xs font-semibold text-[#31575a]">{value}</div></div>)}</div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} mapboxToken={mapboxToken} /></div><div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PUBLIC RECORD DETAILS</div>{publicRecordRows.length > 0 ? <div className="mt-2 space-y-2">{publicRecordRows.map(([label, value]) => <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#efebe0] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</span><span className="truncate text-right text-xs font-semibold text-[#31575a]">{value}</span></div>)}</div> : <div className="mt-2 rounded-md bg-[#efebe0] px-3 py-2 text-xs text-[#718980]">No additional public-record fields were supplied for this parcel.</div>}</div>{parcelHasListing && <div className="mt-5 rounded-lg border border-[#dfbcae] bg-[#f7e6dc] p-4"><div className="flex gap-2 text-[#a3503b]"><MapPin size={15} className="mt-0.5 text-[#a3503b]" /><div><div className="text-xs font-semibold">Listing activity detected</div><p className="mt-1 text-xs leading-5 text-[#966452]">One or more MLS records fall within this parcel geometry.</p></div></div></div>}<button type="button" onClick={onClear} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md border border-[#c9cfc3] py-2.5 text-xs font-semibold text-[#5c746c] transition hover:bg-[#ebe6da]" data-testid="button-clear-parcel-selection"><X size={14} />Clear selection</button></div></div>;
   }
   return null;
 }
@@ -1248,6 +1277,7 @@ function ListingInspector({ listing, parcel, mapboxToken, listingDetails, loadin
   const propertyType = read(listingDetails, ['details.propertyType', 'propertyType'], '—');
   const yearBuilt = read(listingDetails, ['details.yearBuilt', 'yearBuilt'], '—');
   const description = read(listingDetails, ['details.description', 'description']);
+  const boundaryLotSize = parcel ? formatSquareFeet(parcelAreaSqFeet(parcel)) : null;
 
   return <div className="flex-1 overflow-y-auto" data-testid="listing-inspector">
     <div className="relative h-56 overflow-hidden bg-[#214d52]">
@@ -1274,7 +1304,7 @@ function ListingInspector({ listing, parcel, mapboxToken, listingDetails, loadin
         <div className="mt-6 font-display text-3xl font-semibold tracking-[-.04em] text-[#b75d45]">{listing.price}</div>
       )}
       <div className="mt-5 grid grid-cols-3 border-y border-[#d8d2c3] py-4">{[['BEDS', beds], ['BATHS', baths], ['SQ FT', sqft]].map(([label, value]) => <div key={label}><div className="font-mono text-[9px] tracking-[.1em] text-[#849990]">{label}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}</div>
-      <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} listing={listing} mapboxToken={mapboxToken} /></div>
+      <div className="mt-6"><div className="font-mono text-[10px] tracking-[.14em] text-[#789087]">PARCEL BOUNDARY</div><ParcelBoundaryMap parcel={parcel} listing={listing} mapboxToken={mapboxToken} />{boundaryLotSize && <div className="mt-2 flex items-center justify-between rounded-md bg-[#e4eeeb] px-3 py-2"><span className="font-mono text-[9px] tracking-[.1em] text-[#4d7a72]">BOUNDARY-DERIVED LOT SIZE</span><span className="text-xs font-semibold text-[#214d45]">{boundaryLotSize}</span></div>}</div>
       {listing.lastStatus === 'Sld' && !loading && (() => {
         const fmtDate = (raw: string) => { const d = new Date(raw); return isNaN(d.getTime()) ? raw : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); };
         const soldDate = (() => { const v = read(listingDetails ?? {}, ['soldDate']); return v ? fmtDate(v) : ''; })();
