@@ -55,7 +55,20 @@ router.get("/parcel-data", async (req, res): Promise<void> => {
       },
       signal: AbortSignal.timeout(12_000),
     });
-    if (!response.ok) throw new Error(`Repliers returned ${response.status}`);
+    if (!response.ok) {
+      // Repliers reports an out-of-range page as 400 instead of an empty result.
+      // The client uses an empty page as the normal signal that a viewport's
+      // parcel pagination is complete.
+      if (response.status === 400 && pageNum > 1) {
+        res.json(GetParcelDataResponse.parse({
+          parcels: [],
+          pageNum,
+          fetchedAt: new Date().toISOString(),
+        }));
+        return;
+      }
+      throw new Error(`Repliers returned ${response.status}`);
+    }
 
     res.json(GetParcelDataResponse.parse({
       parcels: unwrapLocations(await response.json()),

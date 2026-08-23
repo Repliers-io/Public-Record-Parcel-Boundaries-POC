@@ -73,7 +73,7 @@ const AUSTIN: Point = { lng: -97.7431, lat: 30.2672 };
 const DEFAULT_VIEWPORT: Viewport = { ...AUSTIN, west: -98.1, south: 29.95, east: -97.35, north: 30.55, zoom: 10.6 };
 const CLUSTER_ZOOM_THRESHOLD = 15;
 const PARCEL_ZOOM_THRESHOLD = 17;
-const PARCEL_NEARBY_PAGE_COUNT = 10;
+const PARCEL_PAGE_BATCH_SIZE = 4;
 const PARCEL_RESULTS_PER_PAGE = 300;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 // Re-fetch parcels when the map centre moves more than this many degrees (~200 m)
@@ -118,7 +118,17 @@ const detailCount = (source: AnyRecord, primary: string[], plus: string[], fallb
 
 const photoUrl = (path: string) => path.startsWith('http') ? path : `https://cdn.repliers.io/${path}`;
 const hasListing = (listing: Listing | null) => Boolean(listing);
-const listingPriceLabel = (listing: Listing) => listing.price === 'Price unavailable' ? 'MLS' : listing.price;
+const compactListingPrice = (price: string) => {
+  const amount = Number(price.replace(/[^0-9.-]/g, ''));
+  if (!Number.isFinite(amount)) return price;
+  if (amount >= 1_000_000) {
+    const millions = amount / 1_000_000;
+    return `$${millions.toFixed(millions >= 10 ? 0 : 1).replace(/\.0$/, '')}M`;
+  }
+  if (amount >= 1_000) return `$${Math.round(amount / 1_000)}K`;
+  return price;
+};
+const listingPriceLabel = (listing: Listing) => listing.price === 'Price unavailable' ? 'MLS' : compactListingPrice(listing.price);
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -380,8 +390,15 @@ function ParcelBoundaryMap({ parcel, listing, mapboxToken }: { parcel: Parcel | 
     }
     const bounds = boundary.getBounds();
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], maxZoom: 18 });
-    window.setTimeout(() => map.invalidateSize(), 0);
-    return () => { map.remove(); };
+    const invalidateSizeTimer = window.setTimeout(() => {
+      if (mapContainer.current && map.getContainer() === mapContainer.current) {
+        map.invalidateSize();
+      }
+    }, 0);
+    return () => {
+      window.clearTimeout(invalidateSizeTimer);
+      map.remove();
+    };
   }, [listing, mapboxToken, parcel]);
 
   if (!parcel) {
@@ -424,6 +441,7 @@ export default function MapWorkspace() {
   const [cachedSoldListings, setCachedSoldListings] = useState<Listing[]>([]);
   const [cachedParcels, setCachedParcels] = useState<Parcel[]>([]);
   const [parcelLoading, setParcelLoading] = useState(false);
+  const [completedParcelCoverage, setCompletedParcelCoverage] = useState<Viewport[]>([]);
   const mapboxToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN as string | undefined;
   const parcelsRef = useRef<Parcel[]>([]);
   const coverageRef = useRef<DataCoverage[]>([]);
@@ -570,19 +588,28 @@ export default function MapWorkspace() {
         }
 
         const mergedParcels = new Map<string, Parcel>();
-        // Keep the network work asynchronous, but commit the complete bounded
-        // result once. Stop before requesting pages that Repliers cannot serve.
-        for (let pageNum = 1; pageNum <= PARCEL_NEARBY_PAGE_COUNT; pageNum += 1) {
-          const page = await fetchPage(pageNum);
-          if (controller.signal.aborted) return;
-          const uniqueCountBeforePage = mergedParcels.size;
-          normalizeParcels(page.parcels, sourcePoint).forEach((parcel) => mergedParcels.set(parcel.id, parcel));
-          if (
-            page.parcels.length === 0 ||
-            page.parcels.length < PARCEL_RESULTS_PER_PAGE ||
-            mergedParcels.size === uniqueCountBeforePage
-          ) {
-            break;
+        let nextPageNum = 1;
+        let reachedEnd = false;
+        // Repliers sorts parcel pages spatially, so a dense viewport can require
+        // more than ten pages. Fetch small concurrent batches until it returns a
+        // short or empty page, then commit the complete merged result once.
+        while (!reachedEnd && !controller.signal.aborted) {
+          const pages = await Promise.all(
+            Array.from({ length: PARCEL_PAGE_BATCH_SIZE }, (_, index) => fetchPage(nextPageNum + index)),
+          );
+          nextPageNum += PARCEL_PAGE_BATCH_SIZE;
+          for (const page of pages) {
+            if (controller.signal.aborted) return;
+            const uniqueCountBeforePage = mergedParcels.size;
+            normalizeParcels(page.parcels, sourcePoint).forEach((parcel) => mergedParcels.set(parcel.id, parcel));
+            if (
+              page.parcels.length === 0 ||
+              page.parcels.length < PARCEL_RESULTS_PER_PAGE ||
+              mergedParcels.size === uniqueCountBeforePage
+            ) {
+              reachedEnd = true;
+              break;
+            }
           }
         }
 
@@ -592,6 +619,7 @@ export default function MapWorkspace() {
           mergedParcels.forEach((parcel) => merged.set(parcel.id, parcel));
           return Array.from(merged.values());
         });
+        setCompletedParcelCoverage((current) => [...current, parcelViewport].slice(-24));
       } catch (error) {
         if (!controller.signal.aborted) {
           setParcelLoading(false);
@@ -673,7 +701,9 @@ export default function MapWorkspace() {
     return Array.from(unique.values());
   }, [parcels, selectedParcel?.id]);
   parcelsRef.current = parcels;
-  const parcelsVisible = viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD) && (cachedParcels.length > 0 || Boolean(mapQuery.data?.parcelsEnabled));
+  const parcelsVisible =
+    viewport.zoom >= (mapQuery.data?.parcelZoomThreshold ?? PARCEL_ZOOM_THRESHOLD) &&
+    completedParcelCoverage.some((coverage) => viewportContains(coverage, viewport));
   const occupiedParcelIds = useMemo(() => new Set(parcels.filter((parcel) => listings.some((listing) => parcelContains(parcel, listing.point))).map((parcel) => parcel.id)), [listings, parcels]);
   // Parcels that contain a sold listing but no active listing
   const soldOccupiedParcelIds = useMemo(() => new Set(
