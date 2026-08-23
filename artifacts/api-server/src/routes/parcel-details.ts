@@ -6,6 +6,16 @@ import {
 
 const router: IRouter = Router();
 const REPLIERS_BASE_URL = "https://api.repliers.io";
+const PARCEL_DETAILS_FIELDS = [
+  "locationId",
+  "publicRecord.apn",
+  "publicRecord.ownerFullName",
+  "publicRecord.assessedValue",
+  "publicRecord.taxAmount",
+  "publicRecord.yearBuiltActual",
+  "publicRecord.totalBuildingSqft",
+  "publicRecord.zoningCode",
+].join(",");
 
 function unwrapLocation(payload: unknown): Record<string, unknown> | null {
   if (Array.isArray(payload)) return (payload[0] as Record<string, unknown> | undefined) ?? null;
@@ -36,6 +46,7 @@ router.get("/parcel-details", async (req, res): Promise<void> => {
     long: String(query.data.long),
     source: "PublicRecord",
     locationId: query.data.locationId,
+    fields: PARCEL_DETAILS_FIELDS,
   });
 
   try {

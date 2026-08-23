@@ -80,6 +80,15 @@ type Cluster = {
   bounds: { north: number; south: number; east: number; west: number };
 };
 
+const sameViewport = (left: Viewport, right: Viewport) =>
+  Math.abs(left.lat - right.lat) < 0.000001 &&
+  Math.abs(left.lng - right.lng) < 0.000001 &&
+  Math.abs(left.west - right.west) < 0.000001 &&
+  Math.abs(left.south - right.south) < 0.000001 &&
+  Math.abs(left.east - right.east) < 0.000001 &&
+  Math.abs(left.north - right.north) < 0.000001 &&
+  Math.abs(left.zoom - right.zoom) < 0.0001;
+
 const AUSTIN: Point = { lng: -97.7431, lat: 30.2672 };
 const DEFAULT_VIEWPORT: Viewport = { ...AUSTIN, west: -98.1, south: 29.95, east: -97.35, north: 30.55, zoom: 10.6 };
 const CLUSTER_ZOOM_THRESHOLD = 15;
@@ -430,7 +439,7 @@ function ParcelBoundaryMap({ parcel, listing, mapboxToken }: { parcel: Parcel | 
       }).addTo(map);
     }
     const bounds = boundary.getBounds();
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], maxZoom: 18 });
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [20, 20], maxZoom: 18, animate: false });
     const invalidateSizeTimer = window.setTimeout(() => {
       if (mapContainer.current && map.getContainer() === mapContainer.current) {
         map.invalidateSize();
@@ -438,6 +447,7 @@ function ParcelBoundaryMap({ parcel, listing, mapboxToken }: { parcel: Parcel | 
     }, 0);
     return () => {
       window.clearTimeout(invalidateSizeTimer);
+      map.stop();
       map.remove();
     };
   }, [listing, mapboxToken, parcel]);
@@ -606,7 +616,7 @@ export default function MapWorkspace() {
   });
 
   const updateViewport = useCallback((nextViewport: Viewport) => {
-    setViewport(nextViewport);
+    setViewport((current) => sameViewport(current, nextViewport) ? current : nextViewport);
     const needsParcels = nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD;
     const nextClustering = nextViewport.zoom < CLUSTER_ZOOM_THRESHOLD;
     const modeFlipped = prevClusteringRef.current !== nextClustering;
@@ -655,13 +665,13 @@ export default function MapWorkspace() {
       ) {
         lastParcelCenterRef.current = centre;
         lastParcelViewportRef.current = nextViewport;
-        setParcelViewport(nextViewport);
+        setParcelViewport((current) => current && sameViewport(current, nextViewport) ? current : nextViewport);
       }
     } else {
       lastParcelCenterRef.current = null;
       lastParcelViewportRef.current = null;
       lastParcelObservedZoomRef.current = null;
-      setParcelViewport(null);
+      setParcelViewport((current) => current === null ? current : null);
     }
   }, []);
 
@@ -849,12 +859,16 @@ export default function MapWorkspace() {
     {
       mlsNumber: selectedListing?.id ?? '',
       boardId: selectedListing?.boardId ?? '',
+      lat: selectedListing?.point.lat,
+      long: selectedListing?.point.lng,
     },
     {
       query: {
         queryKey: getGetListingDetailsQueryKey({
           mlsNumber: selectedListing?.id ?? '',
           boardId: selectedListing?.boardId ?? '',
+          lat: selectedListing?.point.lat,
+          long: selectedListing?.point.lng,
         }),
         enabled: Boolean(selectedListing?.id && selectedListing.boardId),
         staleTime: 60_000,
@@ -1084,6 +1098,7 @@ export default function MapWorkspace() {
       leafletMapRef.current = map;
       setMapReady(true);
       return () => {
+        map.stop();
         leafletLayersRef.current?.clearLayers();
         leafletLayersRef.current = null;
         map.remove();
@@ -1186,6 +1201,7 @@ export default function MapWorkspace() {
                 listings.find((l) => parcelContains(parcel, l.point)) ??
                 soldListings.find((l) => parcelContains(parcel, l.point));
               if (containedListing) {
+                leafletMapRef.current?.stop();
                 setSelectedListing(containedListing);
                 setSelectedParcel(null);
                 leafletMapRef.current?.flyTo(
@@ -1221,6 +1237,7 @@ export default function MapWorkspace() {
           .on('click', () => {
             const map = leafletMapRef.current;
             if (!map) return;
+            map.stop();
             map.flyToBounds(
               [[cluster.bounds.south, cluster.bounds.west], [cluster.bounds.north, cluster.bounds.east]],
               { padding: [48, 48], animate: true, duration: 0.5 },
@@ -1232,6 +1249,7 @@ export default function MapWorkspace() {
       // Sold pins only shown inside the parcel view
       if (parcelsVisible) soldListings.forEach((listing) => {
         L.marker([listing.point.lat, listing.point.lng], { icon: listingPriceIcon(listing, true) }).on('click', () => {
+          leafletMapRef.current?.stop();
           setSelectedListing(listing);
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
@@ -1243,6 +1261,7 @@ export default function MapWorkspace() {
       });
       listings.forEach((listing) => {
         L.marker([listing.point.lat, listing.point.lng], { icon: listingPriceIcon(listing) }).on('click', () => {
+          leafletMapRef.current?.stop();
           setSelectedListing(listing);
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
@@ -1389,33 +1408,41 @@ function DetailPanel({ listing, parcel, listingParcel, mapboxToken, listingDetai
 function PublicRecordSection({ listingDetails, loading }: { listingDetails?: AnyRecord; loading: boolean }) {
   if (loading) return null;
   const locations = Array.isArray(listingDetails?.locations) ? listingDetails.locations as AnyRecord[] : [];
-  const loc = locations[0] as AnyRecord | undefined;
-  if (!loc) return null;
-  const pr = (loc.publicRecord ?? {}) as AnyRecord;
-  const rows = [
-    ['APN',           read(pr, ['apn'])],
-    ['COUNTY',        read(loc, ['address.area'])],
-    ['OWNER',         read(pr, ['ownerFullName'])],
-    ['ASSESSMENT',    formatCurrency(read(pr, ['assessedValue']))],
-    ['TAX AMOUNT',    formatCurrency(read(pr, ['taxAmount']))],
-    ['YEAR BUILT',    read(pr, ['yearBuiltActual'])],
-    ['LOT SF',        read(pr, ['lotSizeSqft', 'lotSizeArea'])],
-    ['BUILDING SF',   read(pr, ['totalBuildingSqft'])],
-    ['ZONING',        read(pr, ['zoningCode'])],
-    ['LEGAL DESC',    read(pr, ['legalDescriptionFull'])],
-    ['SUBDIVISION',   read(pr, ['subdivision'])],
-  ].filter(([, v]) => v && v !== '—' && v !== 'Owner withheld');
-  if (rows.length === 0) return null;
+  const records = locations.map((loc) => {
+    const pr = (loc.publicRecord ?? {}) as AnyRecord;
+    const rows = [
+      ['APN',           read(pr, ['apn'])],
+      ['COUNTY',        read(loc, ['address.area'])],
+      ['OWNER',         read(pr, ['ownerFullName'])],
+      ['ASSESSMENT',    formatCurrency(read(pr, ['assessedValue']))],
+      ['TAX AMOUNT',    formatCurrency(read(pr, ['taxAmount']))],
+      ['YEAR BUILT',    read(pr, ['yearBuiltActual'])],
+      ['LOT SF',        read(pr, ['lotSizeSqft', 'lotSizeArea'])],
+      ['BUILDING SF',   read(pr, ['totalBuildingSqft'])],
+      ['ZONING',        read(pr, ['zoningCode'])],
+      ['LEGAL DESC',    read(pr, ['legalDescriptionFull'])],
+      ['SUBDIVISION',   read(pr, ['subdivision'])],
+    ].filter(([, value]) => value && value !== '—' && value !== 'Owner withheld');
+    return { locationId: read(loc, ['locationId']), apn: read(pr, ['apn']), rows };
+  }).filter((record) => record.rows.length > 0);
+  if (records.length === 0) return null;
   return (
     <div className="mt-6">
       <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[.14em] text-[#4d7a72]">
-        <Building2 size={11} />PUBLIC RECORD
+        <Building2 size={11} />{records.length === 1 ? 'PUBLIC RECORD' : `MATCHING PUBLIC RECORDS (${records.length})`}
       </div>
       <div className="mt-2 space-y-2">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between gap-3 rounded-md bg-[#e4eeeb] px-3 py-2">
-            <span className="shrink-0 font-mono text-[9px] tracking-[.1em] text-[#4d7a72]">{label}</span>
-            <span className="truncate text-right text-xs font-semibold text-[#214d45]">{value}</span>
+        {records.map((record, recordIndex) => (
+          <div key={`${record.locationId}-${recordIndex}`} className={records.length > 1 ? 'rounded-md border border-[#c9ddd6] p-2' : ''}>
+            {records.length > 1 && <div className="mb-2 px-1 font-mono text-[9px] tracking-[.1em] text-[#4d7a72]">RECORD {recordIndex + 1}{record.apn ? ` · APN ${record.apn}` : ''}</div>}
+            <div className="space-y-2">
+              {record.rows.map(([label, value]) => (
+                <div key={`${recordIndex}-${label}`} className="flex items-center justify-between gap-3 rounded-md bg-[#e4eeeb] px-3 py-2">
+                  <span className="shrink-0 font-mono text-[9px] tracking-[.1em] text-[#4d7a72]">{label}</span>
+                  <span className="truncate text-right text-xs font-semibold text-[#214d45]">{value}</span>
+                </div>
+              ))}
+            </div>
           </div>
         ))}
       </div>

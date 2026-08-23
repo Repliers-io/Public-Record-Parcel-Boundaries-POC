@@ -4,3 +4,4 @@
 - [Repliers cluster precision](repliers-cluster-precision.md) — clusterPrecision = Math.round(zoom + 2) is required; omitting it collapses all listings into one cluster.
 - [Parcel viewport coverage](parcel-viewport-coverage.md) — never infer complete parcel coverage from the union of fetched geometry bounds; sparse results can mask visible gaps.
 - [Leaflet drawer cleanup](leaflet-drawer-cleanup.md) — cancel deferred Leaflet work before removing an embedded map to avoid stale pane-position errors.
+- [Repliers listing detail fields](repliers-listing-detail-fields.md) — selected fields are effective on listing search, not the expanded single-listing response.

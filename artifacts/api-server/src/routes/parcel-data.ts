@@ -7,7 +7,7 @@ import {
 const router: IRouter = Router();
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const PARCEL_PAGE_SIZE = 300;
-const PARCEL_FIELDS = "locationId,name,type,map";
+const PARCEL_FIELDS = "locationId,name,map.latitude,map.longitude,map.geometryType,map.boundary";
 
 function unwrapLocations(payload: unknown): unknown[] {
   if (Array.isArray(payload)) return payload;

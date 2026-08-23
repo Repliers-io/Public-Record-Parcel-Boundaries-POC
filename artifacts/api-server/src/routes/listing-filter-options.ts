@@ -49,6 +49,7 @@ router.get("/listing-filter-options", async (req, res): Promise<void> => {
 
   const params = new URLSearchParams({
     aggregates: "details.style",
+    fields: "details.style",
     listings: "false",
     type: "sale",
   });

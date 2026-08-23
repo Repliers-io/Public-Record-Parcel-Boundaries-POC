@@ -100,6 +100,18 @@ maxPrice?: number;
 export type GetListingDetailsParams = {
 mlsNumber: string;
 boardId: string;
+/**
+ * Listing latitude. Must be supplied together with long when provided.
+ * @minimum -90
+ * @maximum 90
+ */
+lat?: number;
+/**
+ * Listing longitude. Must be supplied together with lat when provided.
+ * @minimum -180
+ * @maximum 180
+ */
+long?: number;
 };
 
 export type GetSoldListingsParams = {

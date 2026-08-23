@@ -3,7 +3,7 @@ import { Router, type IRouter } from "express";
 const router: IRouter = Router();
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const AUTOCOMPLETE_FIELDS =
-  "locationId,name,map,address,classification,subType,size,publicRecord";
+  "locationId,name,map.latitude,map.longitude,address.streetAddress,address.city,address.state,address.zip,classification,subType,size,publicRecord.ownerFullName";
 
 function unwrapLocations(payload: unknown): unknown[] {
   if (Array.isArray(payload)) return payload;

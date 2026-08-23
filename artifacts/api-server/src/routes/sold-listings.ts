@@ -4,8 +4,29 @@ import { GetSoldListingsQueryParams, GetSoldListingsResponse } from "@workspace/
 const router: IRouter = Router();
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const SOLD_PAGE_SIZE = 200;
-const SOLD_LISTING_FIELDS =
-  "boardId,mlsNumber,map,class,status,lastStatus,listPrice,listDate,soldPrice,soldDate,updatedOn,address,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.style,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
+const SOLD_LISTING_FIELDS = [
+  "boardId",
+  "mlsNumber",
+  "map.latitude",
+  "map.longitude",
+  "status",
+  "lastStatus",
+  "listPrice",
+  "soldPrice",
+  "address.streetNumber",
+  "address.unitNumber",
+  "address.streetName",
+  "address.streetSuffix",
+  "address.city",
+  "address.state",
+  "address.zip",
+  "details.numBathrooms",
+  "details.numBathroomsPlus",
+  "details.numBedrooms",
+  "details.numBedroomsPlus",
+  "details.style",
+  "details.sqft",
+].join(",");
 
 type RepliersEnvelope = { listings?: unknown[]; results?: unknown[]; data?: unknown[] };
 function unwrapListings(payload: unknown): unknown[] {

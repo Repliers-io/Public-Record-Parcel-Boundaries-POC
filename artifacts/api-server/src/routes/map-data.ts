@@ -7,8 +7,29 @@ const PARCEL_ZOOM_THRESHOLD = 17;
 const CLUSTER_ZOOM_THRESHOLD = 15;
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
-const LISTING_FIELDS =
-  "boardId,mlsNumber,map,class,status,listPrice,listDate,soldPrice,soldDate,updatedOn,address,lastStatus,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.style,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
+const MAP_LISTING_FIELDS = [
+  "boardId",
+  "mlsNumber",
+  "map.latitude",
+  "map.longitude",
+  "status",
+  "lastStatus",
+  "listPrice",
+  "soldPrice",
+  "address.streetNumber",
+  "address.unitNumber",
+  "address.streetName",
+  "address.streetSuffix",
+  "address.city",
+  "address.state",
+  "address.zip",
+  "details.numBathrooms",
+  "details.numBathroomsPlus",
+  "details.numBedrooms",
+  "details.numBedroomsPlus",
+  "details.style",
+  "details.sqft",
+].join(",");
 
 type RepliersEnvelope = {
   listings?: unknown[];
@@ -64,7 +85,7 @@ router.get("/map-data", async (req, res): Promise<void> => {
   const clusterPrecision = Math.round(zoom + 2);
   const mapBounds = JSON.stringify([[[west, north], [east, north], [east, south], [west, south]]]);
   const listingParams = new URLSearchParams({
-    fields: LISTING_FIELDS,
+    fields: MAP_LISTING_FIELDS,
     map: mapBounds,
     type: DEFAULT_LISTING_TYPE,
     ...(style ? { style } : {}),

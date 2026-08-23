@@ -149,6 +149,22 @@ paths:
           required: true
           schema:
             type: string
+        - name: lat
+          in: query
+          required: false
+          description: Listing latitude. Must be supplied together with long when provided.
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: long
+          in: query
+          required: false
+          description: Listing longitude. Must be supplied together with lat when provided.
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
       responses:
         "200":
           description: Listing details

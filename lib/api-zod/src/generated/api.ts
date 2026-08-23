@@ -79,9 +79,19 @@ export const GetMapDataResponse = zod.object({
 /**
  * @summary Get full details for an MLS listing
  */
+export const getListingDetailsQueryLatMin = -90;
+export const getListingDetailsQueryLatMax = 90;
+
+export const getListingDetailsQueryLongMin = -180;
+export const getListingDetailsQueryLongMax = 180;
+
+
+
 export const GetListingDetailsQueryParams = zod.object({
   "mlsNumber": zod.coerce.string(),
-  "boardId": zod.coerce.string()
+  "boardId": zod.coerce.string(),
+  "lat": zod.coerce.number().min(getListingDetailsQueryLatMin).max(getListingDetailsQueryLatMax).optional().describe('Listing latitude. Must be supplied together with long when provided.'),
+  "long": zod.coerce.number().min(getListingDetailsQueryLongMin).max(getListingDetailsQueryLongMax).optional().describe('Listing longitude. Must be supplied together with lat when provided.')
 })
 
 export const GetListingDetailsResponse = zod.record(zod.string(), zod.unknown())
