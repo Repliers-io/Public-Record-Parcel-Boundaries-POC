@@ -3,11 +3,12 @@ import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { getParcelData, getSoldListings, getGetListingDetailsQueryKey, getGetMapDataQueryKey, getGetParcelDetailsQueryKey, useGetListingDetails, useGetMapData, useGetParcelDetails } from '@workspace/api-client-react';
+import { getParcelData, getSoldListings, getGetListingDetailsQueryKey, getGetListingFilterOptionsQueryKey, getGetMapDataQueryKey, getGetParcelDetailsQueryKey, useGetListingDetails, useGetListingFilterOptions, useGetMapData, useGetParcelDetails } from '@workspace/api-client-react';
 import {
   Activity,
   AlertTriangle,
   Building2,
+  Check,
   ChevronLeft,
   ChevronRight,
   Database,
@@ -15,6 +16,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  RotateCcw,
   X,
 } from 'lucide-react';
 
@@ -32,13 +34,22 @@ type Listing = {
   boardId: string;
   point: Point;
   price: string;
+  filterPrice: number | null;
   status: string;
   lastStatus: string;
   address: string;
   beds: string;
   baths: string;
   sqft: string;
+  style: string;
   raw: AnyRecord;
+};
+type ListingFilters = {
+  style: string;
+  minBedrooms: number;
+  minBaths: number;
+  minPrice: number;
+  maxPrice: number;
 };
 type SearchLocation = {
   locationId: string;
@@ -76,6 +87,15 @@ const PARCEL_ZOOM_THRESHOLD = 17;
 const PARCEL_PAGE_BATCH_SIZE = 4;
 const PARCEL_RESULTS_PER_PAGE = 300;
 const PARCEL_PAGE_TIMEOUT_MS = 5_000;
+const PRICE_SLIDER_MAX = 20_000_000;
+const PRICE_SLIDER_STEP = 50_000;
+const DEFAULT_LISTING_FILTERS: ListingFilters = {
+  style: '',
+  minBedrooms: 0,
+  minBaths: 0,
+  minPrice: 0,
+  maxPrice: PRICE_SLIDER_MAX,
+};
 // Re-fetch parcels when the map centre moves more than this many degrees (~200 m)
 // so a smaller pan cannot expose an unrequested edge of the parcel fabric.
 const PARCEL_REFETCH_RADIUS_DEG = 0.002;
@@ -129,6 +149,23 @@ const compactListingPrice = (price: string) => {
   return price;
 };
 const listingPriceLabel = (listing: Listing) => listing.price === 'Price unavailable' ? 'MLS' : compactListingPrice(listing.price);
+const listingPriceValue = (listing: Listing) => listing.filterPrice;
+const formatFilterPrice = (amount: number) => {
+  if (amount === 0) return 'Any';
+  if (amount >= 1_000_000) return `$${(amount / 1_000_000).toFixed(amount % 1_000_000 === 0 ? 0 : 1)}M`;
+  return `$${Math.round(amount / 1_000)}K`;
+};
+const listingMatchesFilters = (listing: Listing, filters: ListingFilters) => {
+  if (filters.style && listing.style.localeCompare(filters.style, undefined, { sensitivity: 'accent' }) !== 0) return false;
+  if (filters.minBedrooms > 0 && (Number.parseFloat(listing.beds) || 0) < filters.minBedrooms) return false;
+  if (filters.minBaths > 0 && (Number.parseFloat(listing.baths) || 0) < filters.minBaths) return false;
+  if (filters.minPrice > 0 || (filters.maxPrice > 0 && filters.maxPrice < PRICE_SLIDER_MAX)) {
+    const price = listingPriceValue(listing);
+    const maximum = filters.maxPrice > 0 ? filters.maxPrice : PRICE_SLIDER_MAX;
+    if (price === null || price < filters.minPrice || price > maximum) return false;
+  }
+  return true;
+};
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -245,23 +282,27 @@ const geometryFrom = (source: AnyRecord): ParcelGeometry | null => {
   return null;
 };
 
-const normalizeListings = (items: unknown[]): Listing[] => items.flatMap((item, index) => {
+const normalizeListings = (items: unknown[], options: { preferSoldPrice?: boolean } = {}): Listing[] => items.flatMap((item, index) => {
   const raw = (item && typeof item === 'object' ? item : {}) as AnyRecord;
   const point = pointFrom(raw) ?? pointFrom((raw.property as AnyRecord) ?? {}) ?? pointFrom((raw.address as AnyRecord) ?? {});
   if (!point) return [];
-  const price = numberFrom(raw, ['listPrice', 'list_price', 'price', 'listing.listPrice', 'property.listPrice']);
+  const listPrice = numberFrom(raw, ['listPrice', 'list_price', 'price', 'listing.listPrice', 'property.listPrice']);
+  const soldPrice = numberFrom(raw, ['soldPrice', 'sold_price', 'listing.soldPrice', 'property.soldPrice']);
+  const filterPrice = (options.preferSoldPrice ? (soldPrice ?? listPrice) : listPrice) ?? null;
   const address = listingAddressFrom(raw);
   return [{
     id: read(raw, ['mlsNumber', 'mlsId', 'listingId', 'id', 'property.id'], `listing-${index}`),
     boardId: read(raw, ['boardId', 'board.id']),
     point,
-    price: price ? `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(price)}` : 'Price unavailable',
+    price: listPrice ? `$${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(listPrice)}` : 'Price unavailable',
+    filterPrice,
     status: read(raw, ['standardStatus', 'status', 'listing.status'], 'Active'),
     lastStatus: read(raw, ['lastStatus', 'listing.lastStatus']),
     address,
     beds: detailCount(raw, ['details.numBedrooms', 'bedrooms', 'beds', 'property.bedrooms'], ['details.numBedroomsPlus']),
     baths: detailCount(raw, ['details.numBathrooms', 'bathrooms', 'baths', 'property.bathrooms'], ['details.numBathroomsPlus']),
     sqft: read(raw, ['details.sqft', 'sqft', 'livingArea', 'buildingArea', 'property.sqft'], '—'),
+    style: read(raw, ['details.style', 'style', 'property.style']),
     raw,
   }];
 });
@@ -419,6 +460,81 @@ function MapSkeleton() {
   </div>;
 }
 
+function ListingFilterPanel({
+  filters,
+  styles,
+  stylesLoading,
+  stylesError,
+  onChange,
+  onReset,
+  onRetryStyles,
+}: {
+  filters: ListingFilters;
+  styles: string[];
+  stylesLoading: boolean;
+  stylesError: boolean;
+  onChange: (change: Partial<ListingFilters>) => void;
+  onReset: () => void;
+  onRetryStyles: () => void;
+}) {
+  const hasFilters = filters.style || filters.minBedrooms > 0 || filters.minBaths > 0 || filters.minPrice > 0 || (filters.maxPrice > 0 && filters.maxPrice < PRICE_SLIDER_MAX);
+
+  return <div className="mb-3 w-[min(302px,calc(100vw-32px))] rounded-md border border-[#c9cfc3] bg-[#fffdf7]/98 p-3 shadow-[var(--shadow-md)]">
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div>
+        <div className="font-display text-sm font-semibold text-[#24434a]">Listing filters</div>
+        <div className="mt-0.5 font-mono text-[9px] tracking-[.09em] text-[#789087]">REFINE MLS ACTIVITY</div>
+      </div>
+      <button type="button" onClick={onReset} disabled={!hasFilters} className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[9px] text-[#5d7a72] transition hover:bg-[#e9efe8] disabled:cursor-not-allowed disabled:opacity-40" data-testid="button-reset-filters">
+        <RotateCcw size={11} />RESET
+      </button>
+    </div>
+
+    <label className="block">
+      <span className="font-mono text-[9px] tracking-[.11em] text-[#789087]">STYLE</span>
+      <select value={filters.style} onChange={(event) => onChange({ style: event.target.value })} className="mt-1 h-9 w-full rounded-md border border-[#c9cfc3] bg-[#f7f3e8] px-2 text-xs font-medium text-[#31575a] outline-none transition focus:border-[#5f9a88] focus:ring-2 focus:ring-[#b7d6c9]" aria-label="Property style" data-testid="select-filter-style">
+        <option value="">All styles</option>
+        {styles.map((style) => <option key={style} value={style}>{style}</option>)}
+      </select>
+      {stylesLoading && <span className="mt-1 block font-mono text-[9px] text-[#789087]">Loading style options…</span>}
+      {stylesError && <span className="mt-1 flex items-center justify-between gap-2 font-mono text-[9px] text-[#a3503b]">Style options unavailable <button type="button" onClick={onRetryStyles} className="font-semibold underline underline-offset-2">Retry</button></span>}
+    </label>
+
+    <div className="mt-3 grid grid-cols-2 gap-2">
+      <label className="block">
+        <span className="font-mono text-[9px] tracking-[.11em] text-[#789087]">MIN BEDS</span>
+        <select value={filters.minBedrooms} onChange={(event) => onChange({ minBedrooms: Number(event.target.value) })} className="mt-1 h-9 w-full rounded-md border border-[#c9cfc3] bg-[#f7f3e8] px-2 text-xs font-medium text-[#31575a] outline-none transition focus:border-[#5f9a88] focus:ring-2 focus:ring-[#b7d6c9]" aria-label="Minimum bedrooms" data-testid="select-filter-min-beds">
+          <option value={0}>Any</option>
+          {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}+</option>)}
+        </select>
+      </label>
+      <label className="block">
+        <span className="font-mono text-[9px] tracking-[.11em] text-[#789087]">MIN BATHS</span>
+        <select value={filters.minBaths} onChange={(event) => onChange({ minBaths: Number(event.target.value) })} className="mt-1 h-9 w-full rounded-md border border-[#c9cfc3] bg-[#f7f3e8] px-2 text-xs font-medium text-[#31575a] outline-none transition focus:border-[#5f9a88] focus:ring-2 focus:ring-[#b7d6c9]" aria-label="Minimum bathrooms" data-testid="select-filter-min-baths">
+          <option value={0}>Any</option>
+          {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}+</option>)}
+        </select>
+      </label>
+    </div>
+
+    <div className="mt-3 border-t border-[#e3ded2] pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[9px] tracking-[.11em] text-[#789087]">PRICE RANGE</span>
+        <span className="font-mono text-[10px] font-medium text-[#31575a]">{formatFilterPrice(filters.minPrice)} — {filters.maxPrice === PRICE_SLIDER_MAX ? '$20M+' : formatFilterPrice(filters.maxPrice)}</span>
+      </div>
+      <label className="mt-2 block">
+        <span className="sr-only">Minimum price</span>
+        <input type="range" min={0} max={PRICE_SLIDER_MAX} step={PRICE_SLIDER_STEP} value={filters.minPrice} onChange={(event) => onChange({ minPrice: Math.min(Number(event.target.value), filters.maxPrice) })} className="filter-price-slider w-full accent-[#397667]" aria-label="Minimum price" data-testid="slider-filter-min-price" />
+      </label>
+      <label className="mt-1 block">
+        <span className="sr-only">Maximum price</span>
+        <input type="range" min={PRICE_SLIDER_STEP} max={PRICE_SLIDER_MAX} step={PRICE_SLIDER_STEP} value={Math.max(filters.maxPrice, PRICE_SLIDER_STEP)} onChange={(event) => onChange({ maxPrice: Math.max(Number(event.target.value), filters.minPrice, PRICE_SLIDER_STEP) })} className="filter-price-slider w-full accent-[#d07053]" aria-label="Maximum price" data-testid="slider-filter-max-price" />
+      </label>
+      <div className="mt-1 flex justify-between font-mono text-[8px] text-[#8fa098]"><span>$0</span><span>$20M+</span></div>
+    </div>
+  </div>;
+}
+
 export default function MapWorkspace() {
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -432,6 +548,8 @@ export default function MapWorkspace() {
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<Parcel | null>(null);
   const [search, setSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [listingFilters, setListingFilters] = useState<ListingFilters>(DEFAULT_LISTING_FILTERS);
   const [suggestions, setSuggestions] = useState<SearchLocation[]>([]);
   const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [pendingParcelId, setPendingParcelId] = useState<string | null>(null);
@@ -464,13 +582,25 @@ export default function MapWorkspace() {
     east: requestViewport.east,
     north: requestViewport.north,
     zoom: requestViewport.zoom,
-  }), [requestViewport]);
+    ...(listingFilters.style ? { style: listingFilters.style } : {}),
+    ...(listingFilters.minBedrooms > 0 ? { minBedrooms: listingFilters.minBedrooms } : {}),
+    ...(listingFilters.minBaths > 0 ? { minBaths: listingFilters.minBaths } : {}),
+    ...(listingFilters.minPrice > 0 ? { minPrice: listingFilters.minPrice } : {}),
+    ...(listingFilters.maxPrice > 0 && listingFilters.maxPrice < PRICE_SLIDER_MAX ? { maxPrice: listingFilters.maxPrice } : {}),
+  }), [requestViewport, listingFilters]);
 
   const mapQuery = useGetMapData(params, {
     query: {
       queryKey: getGetMapDataQueryKey(params),
       placeholderData: (previous) => previous,
       staleTime: 12_000,
+      refetchOnWindowFocus: false,
+    },
+  });
+  const filterOptionsQuery = useGetListingFilterOptions({
+    query: {
+      queryKey: getGetListingFilterOptionsQueryKey(),
+      staleTime: 5 * 60_000,
       refetchOnWindowFocus: false,
     },
   });
@@ -651,7 +781,7 @@ export default function MapWorkspace() {
             { west, south, east, north, pageNum },
             { signal: controller.signal },
           );
-          const incoming = normalizeListings(page.listings ?? []);
+          const incoming = normalizeListings(page.listings ?? [], { preferSoldPrice: true });
           if (incoming.length === 0) break;
           setCachedSoldListings((current) => {
             const merged = new Map(current.map((l) => [l.id, l]));
@@ -678,12 +808,12 @@ export default function MapWorkspace() {
   }, [clusteringEnabled, mapQuery.data]);
 
   const listings = useMemo(
-    () => clusteringEnabled ? [] : cachedListings.filter((listing) => pointInViewport(listing.point, viewport)),
-    [cachedListings, clusteringEnabled, viewport],
+    () => clusteringEnabled ? [] : cachedListings.filter((listing) => pointInViewport(listing.point, viewport) && listingMatchesFilters(listing, listingFilters)),
+    [cachedListings, clusteringEnabled, listingFilters, viewport],
   );
   const soldListings = useMemo(
-    () => clusteringEnabled ? [] : cachedSoldListings.filter((listing) => pointInViewport(listing.point, viewport)),
-    [cachedSoldListings, clusteringEnabled, viewport],
+    () => clusteringEnabled ? [] : cachedSoldListings.filter((listing) => pointInViewport(listing.point, viewport) && listingMatchesFilters(listing, listingFilters)),
+    [cachedSoldListings, clusteringEnabled, listingFilters, viewport],
   );
   const parcels = useMemo(
     () => cachedParcels.filter((parcel) => parcelIntersectsViewport(parcel, viewport)),
@@ -1182,7 +1312,22 @@ export default function MapWorkspace() {
         </div>
 
         <div className="absolute bottom-5 left-5 z-[1000] rounded-lg border border-[#c9cfc3] bg-[#f7f3e8]/95 p-3 shadow-[var(--shadow-sm)] backdrop-blur-md max-md:bottom-4 max-md:left-4" data-testid="legend-map">
-          <div className="mb-2 flex items-center justify-between gap-8"><span className="font-display text-xs font-semibold">Map key</span><SlidersHorizontal size={14} className="text-[#80978f]" /></div>
+          {filtersOpen && <ListingFilterPanel
+            filters={listingFilters}
+            styles={filterOptionsQuery.data?.styles ?? []}
+            stylesLoading={filterOptionsQuery.isLoading}
+            stylesError={filterOptionsQuery.isError}
+            onChange={(change) => setListingFilters((current) => ({ ...current, ...change }))}
+            onReset={() => setListingFilters(DEFAULT_LISTING_FILTERS)}
+            onRetryStyles={() => { void filterOptionsQuery.refetch(); }}
+          />}
+          <div className="mb-2 flex items-center justify-between gap-8">
+            <span className="font-display text-xs font-semibold">Map key</span>
+            <button type="button" onClick={() => setFiltersOpen((open) => !open)} className={`relative rounded-md p-1.5 transition hover:bg-[#e9efe8] ${filtersOpen ? 'bg-[#e1eee8] text-[#397667]' : 'text-[#80978f]'}`} aria-label={filtersOpen ? 'Close listing filters' : 'Open listing filters'} aria-expanded={filtersOpen} data-testid="button-toggle-filters">
+              <SlidersHorizontal size={14} />
+              {(listingFilters.style || listingFilters.minBedrooms > 0 || listingFilters.minBaths > 0 || listingFilters.minPrice > 0 || (listingFilters.maxPrice > 0 && listingFilters.maxPrice < PRICE_SLIDER_MAX)) && <Check size={8} className="absolute -right-0.5 -top-0.5 rounded-full bg-[#397667] p-px text-[#fffdf7]" />}
+            </button>
+          </div>
           <div className="space-y-1.5 text-[11px] text-[#5c746c]">
             <div className="mb-2 font-mono text-[9px] tracking-[.12em] text-[#8fa098]">PINS</div>
             <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-full border-2 border-[#f7f3e8] bg-[#d95e43] shadow-sm" />Active for sale</div>

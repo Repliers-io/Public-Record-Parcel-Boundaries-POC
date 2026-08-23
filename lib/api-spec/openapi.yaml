@@ -26,6 +26,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /listing-filter-options:
+    get:
+      operationId: getListingFilterOptions
+      tags: [map]
+      summary: Get listing filter options
+      responses:
+        "200":
+          description: Available listing filter options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingFilterOptions"
+        "502":
+          description: Upstream data service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /map-data:
     get:
       operationId: getMapData
@@ -67,6 +85,35 @@ paths:
           required: true
           schema:
             type: number
+        - name: style
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: minBedrooms
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+        - name: minBaths
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+        - name: minPrice
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
+        - name: maxPrice
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: 0
       responses:
         "200":
           description: Map data
@@ -384,4 +431,14 @@ components:
     ParcelDetails:
       type: object
       additionalProperties: true
+    ListingFilterOptions:
+      type: object
+      properties:
+        styles:
+          type: array
+          items:
+            type: string
+        fetchedAt:
+          type: string
+      required: [styles, fetchedAt]
 

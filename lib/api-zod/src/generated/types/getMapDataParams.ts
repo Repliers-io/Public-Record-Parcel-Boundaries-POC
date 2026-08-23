@@ -14,4 +14,21 @@ south: number;
 east: number;
 north: number;
 zoom: number;
+style?: string;
+/**
+ * @minimum 0
+ */
+minBedrooms?: number;
+/**
+ * @minimum 0
+ */
+minBaths?: number;
+/**
+ * @minimum 0
+ */
+minPrice?: number;
+/**
+ * @minimum 0
+ */
+maxPrice?: number;
 };

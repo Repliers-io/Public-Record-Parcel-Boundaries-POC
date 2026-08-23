@@ -24,6 +24,7 @@ import type {
   GetSoldListingsParams,
   HealthStatus,
   ListingDetails,
+  ListingFilterOptions,
   MapData,
   ParcelDetails,
   ParcelPage,
@@ -123,6 +124,83 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getHealthCheckQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetListingFilterOptionsUrl = () => {
+
+
+
+
+  return `/api/listing-filter-options`
+}
+
+/**
+ * @summary Get listing filter options
+ */
+export const getListingFilterOptions = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListingFilterOptions> => {
+
+  return customFetch<ListingFilterOptions>(getGetListingFilterOptionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetListingFilterOptionsQueryKey = () => {
+    return [
+    `/api/listing-filter-options`
+    ] as const;
+    }
+
+
+export const getGetListingFilterOptionsQueryOptions = <TData = Awaited<ReturnType<typeof getListingFilterOptions>>, TError = ErrorType<ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getListingFilterOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetListingFilterOptionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getListingFilterOptions>>> = ({ signal }) => getListingFilterOptions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getListingFilterOptions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetListingFilterOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof getListingFilterOptions>>>
+export type GetListingFilterOptionsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get listing filter options
+ */
+
+export function useGetListingFilterOptions<TData = Awaited<ReturnType<typeof getListingFilterOptions>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getListingFilterOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetListingFilterOptionsQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

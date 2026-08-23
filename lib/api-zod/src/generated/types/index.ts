@@ -16,6 +16,7 @@ export * from './getParcelDetailsParams';
 export * from './getSoldListingsParams';
 export * from './healthStatus';
 export * from './listingDetails';
+export * from './listingFilterOptions';
 export * from './mapData';
 export * from './mapDataListingsItem';
 export * from './mapDataParcelsItem';

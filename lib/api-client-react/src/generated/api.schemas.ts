@@ -65,6 +65,11 @@ export interface ParcelPage {
 
 export interface ParcelDetails { [key: string]: unknown }
 
+export interface ListingFilterOptions {
+  styles: string[];
+  fetchedAt: string;
+}
+
 export type GetMapDataParams = {
 lat: number;
 long: number;
@@ -73,6 +78,23 @@ south: number;
 east: number;
 north: number;
 zoom: number;
+style?: string;
+/**
+ * @minimum 0
+ */
+minBedrooms?: number;
+/**
+ * @minimum 0
+ */
+minBaths?: number;
+/**
+ * @minimum 0
+ */
+minPrice?: number;
+/**
+ * @minimum 0
+ */
+maxPrice?: number;
 };
 
 export type GetListingDetailsParams = {

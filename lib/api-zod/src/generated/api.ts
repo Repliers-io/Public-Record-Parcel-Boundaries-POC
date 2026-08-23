@@ -18,8 +18,27 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Get listing filter options
+ */
+export const GetListingFilterOptionsResponse = zod.object({
+  "styles": zod.array(zod.string()),
+  "fetchedAt": zod.string()
+})
+
+
+/**
  * @summary Get MLS listings and nearby public-record parcels
  */
+export const getMapDataQueryMinBedroomsMin = 0;
+
+export const getMapDataQueryMinBathsMin = 0;
+
+export const getMapDataQueryMinPriceMin = 0;
+
+export const getMapDataQueryMaxPriceMin = 0;
+
+
+
 export const GetMapDataQueryParams = zod.object({
   "lat": zod.coerce.number(),
   "long": zod.coerce.number(),
@@ -27,7 +46,12 @@ export const GetMapDataQueryParams = zod.object({
   "south": zod.coerce.number(),
   "east": zod.coerce.number(),
   "north": zod.coerce.number(),
-  "zoom": zod.coerce.number()
+  "zoom": zod.coerce.number(),
+  "style": zod.coerce.string().optional(),
+  "minBedrooms": zod.coerce.number().min(getMapDataQueryMinBedroomsMin).optional(),
+  "minBaths": zod.coerce.number().min(getMapDataQueryMinBathsMin).optional(),
+  "minPrice": zod.coerce.number().min(getMapDataQueryMinPriceMin).optional(),
+  "maxPrice": zod.coerce.number().min(getMapDataQueryMaxPriceMin).optional()
 })
 
 export const GetMapDataResponse = zod.object({

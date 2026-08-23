@@ -8,7 +8,7 @@ const CLUSTER_ZOOM_THRESHOLD = 15;
 const DEFAULT_LISTING_TYPE = "sale";
 const REPLIERS_BASE_URL = "https://api.repliers.io";
 const LISTING_FIELDS =
-  "boardId,mlsNumber,map,class,status,listPrice,listDate,soldPrice,soldDate,updatedOn,address,lastStatus,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
+  "boardId,mlsNumber,map,class,status,listPrice,listDate,soldPrice,soldDate,updatedOn,address,lastStatus,details.numBathrooms,details.numBathroomsPlus,details.numBedrooms,details.numBedroomsPlus,details.style,details.propertyType,details.sqft,lot,images,imagesScore,imageInsights";
 
 type RepliersEnvelope = {
   listings?: unknown[];
@@ -54,7 +54,11 @@ router.get("/map-data", async (req, res): Promise<void> => {
     return;
   }
 
-  const { west, south, east, north, zoom } = parsed.data;
+  const { west, south, east, north, zoom, style, minBedrooms, minBaths, minPrice, maxPrice } = parsed.data;
+  if (minPrice !== undefined && maxPrice !== undefined && maxPrice > 0 && minPrice > maxPrice) {
+    res.status(400).json({ error: "minPrice cannot be greater than maxPrice" });
+    return;
+  }
   const clusteringEnabled = zoom < CLUSTER_ZOOM_THRESHOLD;
   // Match the reference: clusterPrecision = round(zoom + 2), controls cluster granularity
   const clusterPrecision = Math.round(zoom + 2);
@@ -63,6 +67,11 @@ router.get("/map-data", async (req, res): Promise<void> => {
     fields: LISTING_FIELDS,
     map: mapBounds,
     type: DEFAULT_LISTING_TYPE,
+    ...(style ? { style } : {}),
+    ...(minBedrooms !== undefined ? { minBeds: String(minBedrooms) } : {}),
+    ...(minBaths !== undefined ? { minBaths: String(minBaths) } : {}),
+    ...(minPrice !== undefined ? { minPrice: String(minPrice) } : {}),
+    ...(maxPrice !== undefined && maxPrice > 0 ? { maxPrice: String(maxPrice) } : {}),
     ...(clusteringEnabled ? {
       cluster: "true",
       clusterPrecision: String(clusterPrecision),
