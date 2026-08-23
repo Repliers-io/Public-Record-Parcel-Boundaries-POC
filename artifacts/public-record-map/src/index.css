@@ -158,6 +158,58 @@ path.parcel-new {
   box-shadow: 0 5px 18px rgba(21, 54, 60, 0.4), 0 0 0 8px rgba(217, 94, 67, 0.22);
 }
 
+.listing-price-icon {
+  background: transparent;
+  border: 0;
+}
+.listing-price-pill {
+  position: relative;
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  border: 2px solid #fff8ed;
+  border-radius: 9999px;
+  padding: 5px 9px;
+  color: #fff8ed;
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 3px 10px rgba(21, 54, 60, 0.28);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.listing-price-pill::after {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid #fff8ed;
+  border-bottom: 2px solid #fff8ed;
+  background: inherit;
+  content: "";
+  transform: translateX(-50%) rotate(45deg);
+}
+.listing-price-pill-active {
+  background: #d95e43;
+}
+.listing-price-pill-sold {
+  background: #5b8db8;
+}
+.listing-price-pill-leaflet {
+  transform: translate(-50%, -100%);
+}
+.listing-price-pill:hover {
+  box-shadow: 0 5px 16px rgba(21, 54, 60, 0.38);
+  transform: translateY(-1px) scale(1.05);
+}
+.listing-price-pill-leaflet:hover {
+  transform: translate(-50%, -100%) scale(1.05);
+}
+
 .dark {
   --background: 198 37% 11%;
   --foreground: 42 32% 94%;

@@ -79,9 +79,6 @@ const PARCEL_PAGE_TIMEOUT_MS = 5_000;
 // Re-fetch parcels when the map centre moves more than this many degrees (~200 m)
 // so a smaller pan cannot expose an unrequested edge of the parcel fabric.
 const PARCEL_REFETCH_RADIUS_DEG = 0.002;
-// Drip-feed each API page in sub-chunks so boundaries appear progressively
-const PARCEL_CHUNK_SIZE = 25;
-const PARCEL_CHUNK_DELAY_MS = 50;
 
 const read = (source: AnyRecord | undefined, paths: string[], fallback = ''): string => {
   for (const path of paths) {
@@ -121,8 +118,26 @@ const detailCount = (source: AnyRecord, primary: string[], plus: string[], fallb
 
 const photoUrl = (path: string) => path.startsWith('http') ? path : `https://cdn.repliers.io/${path}`;
 const hasListing = (listing: Listing | null) => Boolean(listing);
+const listingPriceLabel = (listing: Listing) => listing.price === 'Price unavailable' ? 'MLS' : listing.price;
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}[character] ?? character));
 
-const viewportContains = (coverage: DataCoverage, viewport: Viewport) =>
+const listingPriceIcon = (listing: Listing, sold = false) => L.divIcon({
+  className: 'listing-price-icon',
+  html: `<button type="button" class="listing-price-pill listing-price-pill-leaflet ${sold ? 'listing-price-pill-sold' : 'listing-price-pill-active'}" aria-label="Select ${escapeHtml(listing.address)}">${escapeHtml(listingPriceLabel(listing))}</button>`,
+  iconSize: [0, 0],
+  iconAnchor: [0, 0],
+});
+
+const viewportContains = (
+  coverage: Pick<Viewport, 'west' | 'south' | 'east' | 'north'>,
+  viewport: Pick<Viewport, 'west' | 'south' | 'east' | 'north'>,
+) =>
   viewport.west >= coverage.west &&
   viewport.south >= coverage.south &&
   viewport.east <= coverage.east &&
@@ -415,6 +430,8 @@ export default function MapWorkspace() {
   const lastFetchedAtRef = useRef<string | null>(null);
   const [parcelViewport, setParcelViewport] = useState<Viewport | null>(null);
   const lastParcelCenterRef = useRef<Point | null>(null);
+  const lastParcelViewportRef = useRef<Viewport | null>(null);
+  const lastParcelObservedZoomRef = useRef<number | null>(null);
   // Cluster-mode viewport tracking — coverage caching doesn't apply to clusters
   const prevClusteringRef = useRef<boolean>(DEFAULT_VIEWPORT.zoom < CLUSTER_ZOOM_THRESHOLD);
   const lastClusterViewportRef = useRef<Viewport | null>(null);
@@ -476,17 +493,26 @@ export default function MapWorkspace() {
     // Parcel trigger: re-fetch whenever the centre moves more than PARCEL_REFETCH_RADIUS_DEG
     if (nextViewport.zoom >= PARCEL_ZOOM_THRESHOLD) {
       const last = lastParcelCenterRef.current;
+      const lastViewport = lastParcelViewportRef.current;
       const centre = { lat: nextViewport.lat, lng: nextViewport.lng };
+      const zoomChanged = lastParcelObservedZoomRef.current !== null && nextViewport.zoom !== lastParcelObservedZoomRef.current;
+      lastParcelObservedZoomRef.current = nextViewport.zoom;
       if (
         !last ||
+        !lastViewport ||
+        zoomChanged ||
+        !viewportContains(lastViewport, nextViewport) ||
         Math.abs(centre.lat - last.lat) > PARCEL_REFETCH_RADIUS_DEG ||
         Math.abs(centre.lng - last.lng) > PARCEL_REFETCH_RADIUS_DEG
       ) {
         lastParcelCenterRef.current = centre;
+        lastParcelViewportRef.current = nextViewport;
         setParcelViewport(nextViewport);
       }
     } else {
       lastParcelCenterRef.current = null;
+      lastParcelViewportRef.current = null;
+      lastParcelObservedZoomRef.current = null;
       setParcelViewport(null);
     }
   }, []);
@@ -522,21 +548,18 @@ export default function MapWorkspace() {
     }
 
     const controller = new AbortController();
-    const chunkTimers: number[] = [];
     const sourcePoint = { lat: parcelViewport.lat, lng: parcelViewport.lng };
-    const batchParcels = new Map<string, Parcel>();
     setParcelLoading(true);
 
     const loadPages = async () => {
       try {
-        for (let pageNum = 1; pageNum <= PARCEL_NEARBY_PAGE_COUNT; pageNum += 1) {
+        const fetchPage = async (pageNum: number) => {
           const pageController = new AbortController();
           const cancelPage = () => pageController.abort();
           const timeout = window.setTimeout(cancelPage, PARCEL_PAGE_TIMEOUT_MS);
           controller.signal.addEventListener('abort', cancelPage, { once: true });
-          let page;
           try {
-            page = await getParcelData(
+            return await getParcelData(
               { lat: sourcePoint.lat, long: sourcePoint.lng, map: viewportMapParam(parcelViewport), pageNum },
               { signal: pageController.signal },
             );
@@ -544,36 +567,31 @@ export default function MapWorkspace() {
             window.clearTimeout(timeout);
             controller.signal.removeEventListener('abort', cancelPage);
           }
+        }
+
+        const mergedParcels = new Map<string, Parcel>();
+        // Keep the network work asynchronous, but commit the complete bounded
+        // result once. Stop before requesting pages that Repliers cannot serve.
+        for (let pageNum = 1; pageNum <= PARCEL_NEARBY_PAGE_COUNT; pageNum += 1) {
+          const page = await fetchPage(pageNum);
           if (controller.signal.aborted) return;
-
-          const parsedParcels = normalizeParcels(page.parcels, sourcePoint);
-          const uniqueCountBeforePage = batchParcels.size;
-          parsedParcels.forEach((parcel) => batchParcels.set(parcel.id, parcel));
-          // Drip-feed in sub-chunks so each wave of boundaries fades in separately
-          for (let ci = 0; ci < parsedParcels.length; ci += PARCEL_CHUNK_SIZE) {
-            const chunk = parsedParcels.slice(ci, ci + PARCEL_CHUNK_SIZE);
-            const delay = Math.floor(ci / PARCEL_CHUNK_SIZE) * PARCEL_CHUNK_DELAY_MS;
-            const flush = () => {
-              if (controller.signal.aborted) return;
-              setCachedParcels((current) => {
-                const merged = new Map(current.map((p) => [p.id, p]));
-                chunk.forEach((p) => merged.set(p.id, p));
-                return Array.from(merged.values());
-              });
-            };
-            if (delay === 0) flush();
-            else chunkTimers.push(window.setTimeout(flush, delay));
-          }
-          if (pageNum === 1) setParcelLoading(false);
-
+          const uniqueCountBeforePage = mergedParcels.size;
+          normalizeParcels(page.parcels, sourcePoint).forEach((parcel) => mergedParcels.set(parcel.id, parcel));
           if (
             page.parcels.length === 0 ||
             page.parcels.length < PARCEL_RESULTS_PER_PAGE ||
-            batchParcels.size === uniqueCountBeforePage
+            mergedParcels.size === uniqueCountBeforePage
           ) {
             break;
           }
         }
+
+        if (controller.signal.aborted) return;
+        setCachedParcels((current) => {
+          const merged = new Map(current.map((parcel) => [parcel.id, parcel]));
+          mergedParcels.forEach((parcel) => merged.set(parcel.id, parcel));
+          return Array.from(merged.values());
+        });
       } catch (error) {
         if (!controller.signal.aborted) {
           setParcelLoading(false);
@@ -586,7 +604,6 @@ export default function MapWorkspace() {
     void loadPages();
     return () => {
       controller.abort();
-      chunkTimers.forEach((id) => window.clearTimeout(id));
     };
   }, [parcelViewport]);
 
@@ -945,8 +962,8 @@ export default function MapWorkspace() {
         const button = document.createElement('button');
         button.type = 'button';
         button.setAttribute('aria-label', `Select ${listings[index].address}`);
-        button.className = 'listing-marker group -translate-x-1/2 -translate-y-full transition-transform duration-200';
-        button.innerHTML = `<span class="relative flex h-8 min-w-8 items-center justify-center rounded-full border-2 border-[#f7f3e8] bg-[#d95e43] px-1.5 font-mono text-[10px] font-medium text-[#fff8ed] shadow-[0_3px_10px_rgba(21,54,60,.28)]">${listings[index].price === 'Price unavailable' ? 'MLS' : listings[index].price.replace('$', '').replace(',', '').slice(0, 5)}<span class="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-b-2 border-r-2 border-[#f7f3e8] bg-[#d95e43]"></span></span>`;
+         button.className = 'listing-marker group -translate-x-1/2 -translate-y-full transition-transform duration-200 listing-price-pill listing-price-pill-active';
+         button.innerHTML = escapeHtml(listingPriceLabel(listings[index]));
         button.onclick = () => {
           setSelectedListing(listings[index]);
           setSelectedParcel(null);
@@ -1025,7 +1042,7 @@ export default function MapWorkspace() {
         },
       ).addTo(layerGroup);
       // Mark all currently rendered parcels as settled so only genuinely new
-      // ones receive the fade-in animation on subsequent chunk arrivals.
+      // ones receive the fade-in animation on subsequent data refreshes.
       mapParcels.forEach((p) => renderedParcelIdsRef.current.add(p.id));
     }
     if (clusteringEnabled) {
@@ -1052,15 +1069,9 @@ export default function MapWorkspace() {
           .addTo(layerGroup);
       });
     } else {
-      // Sold pins only shown alongside parcel boundaries
-      if (requestViewport.zoom >= PARCEL_ZOOM_THRESHOLD) soldListings.forEach((listing) => {
-        L.circleMarker([listing.point.lat, listing.point.lng], {
-          radius: 5,
-          color: '#d0e4f0',
-          weight: 1.5,
-          fillColor: '#5b8db8',
-          fillOpacity: 0.85,
-        }).on('click', () => {
+      // Sold pins only shown inside the parcel view
+      if (parcelsVisible) soldListings.forEach((listing) => {
+        L.marker([listing.point.lat, listing.point.lng], { icon: listingPriceIcon(listing, true) }).on('click', () => {
           setSelectedListing(listing);
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
@@ -1071,13 +1082,7 @@ export default function MapWorkspace() {
         }).addTo(layerGroup);
       });
       listings.forEach((listing) => {
-        L.circleMarker([listing.point.lat, listing.point.lng], {
-          radius: 7,
-          color: '#fff8ed',
-          weight: 2,
-          fillColor: '#d95e43',
-          fillOpacity: 1,
-        }).on('click', () => {
+        L.marker([listing.point.lat, listing.point.lng], { icon: listingPriceIcon(listing) }).on('click', () => {
           setSelectedListing(listing);
           setSelectedParcel(null);
           leafletMapRef.current?.flyTo(
