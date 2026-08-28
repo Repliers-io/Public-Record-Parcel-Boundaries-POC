@@ -25,7 +25,6 @@ An interactive real-estate map that combines MLS listings with public-record par
 - Tailwind CSS
 - TanStack React Query
 - Express 5
-- PostgreSQL and Drizzle ORM
 - Zod and Orval-generated API clients
 - pnpm workspaces
 
@@ -41,7 +40,6 @@ lib/
   api-spec/            OpenAPI source of truth and code generation
   api-client-react/    Generated React Query client
   api-zod/             Generated Zod schemas
-  db/                  Shared PostgreSQL/Drizzle package
 
 scripts/               Workspace utility scripts
 screenshots/           README and product screenshots
@@ -52,7 +50,6 @@ screenshots/           README and product screenshots
 - Node.js 24+
 - pnpm 10+
 - A Repliers API key for MLS and public-record data
-- A PostgreSQL connection string for the shared database package and schema commands
 - An optional Mapbox access token for the Mapbox-backed map renderer
 
 ## Configuration
@@ -62,7 +59,6 @@ Set environment variables through your deployment platform or a local, untracked
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `REPLIERS_API_KEY` | Yes | Server-side authentication for MLS, parcel, autocomplete, and listing filter requests |
-| `DATABASE_URL` | For database tooling | PostgreSQL connection string used by the shared Drizzle package |
 | `MAPBOX_ACCESS_TOKEN` | Optional | Mapbox token passed to the web build; the app can use its Leaflet renderer without it |
 | `PORT` | Service runtime | Port supplied to the API or web service |
 | `BASE_PATH` | Web runtime | Vite base path; use `/` for a root-hosted local app |
@@ -122,8 +118,6 @@ pnpm --filter @workspace/api-server run typecheck
 # Regenerate the API client and Zod schemas after changing the OpenAPI spec
 pnpm --filter @workspace/api-spec run codegen
 
-# Push database schema changes in development
-pnpm --filter @workspace/db run push
 ```
 
 ## API
