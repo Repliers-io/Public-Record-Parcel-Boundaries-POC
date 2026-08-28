@@ -73,27 +73,16 @@ Install dependencies from the repository root:
 pnpm install
 ```
 
-### Replit
+### Run the services
 
-The repository includes configured workflows for the web and API services:
-
-```bash
-pnpm --filter @workspace/api-server run dev
-pnpm --filter @workspace/public-record-map run dev
-```
-
-The web artifact runs on port `21474`, and the API service runs on port `8080`. Replit routes the `/api` path to the API service.
-
-### Outside Replit
-
-Run the API and web services separately with the required runtime variables:
+Run the API and web services separately:
 
 ```bash
 PORT=8080 pnpm --filter @workspace/api-server run dev
 PORT=21474 BASE_PATH=/ pnpm --filter @workspace/public-record-map run dev
 ```
 
-The web application calls `/api` using same-origin relative URLs. When running outside Replit, put both services behind a reverse proxy or gateway that sends `/api/*` to port `8080` and web traffic to port `21474`.
+The web application calls `/api` using same-origin relative URLs. In a local or self-hosted deployment, put both services behind a reverse proxy or gateway that sends `/api/*` to port `8080` and web traffic to port `21474`.
 
 ## Useful commands
 
