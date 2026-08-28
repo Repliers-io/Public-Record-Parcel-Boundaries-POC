@@ -2,7 +2,7 @@
 
 An interactive real-estate map that combines MLS listings with public-record parcel boundaries. Explore properties geographically, filter listings, inspect parcel geometry, and compare listing and public-record information in one view.
 
-![Parcel-level map view](attached_assets/Screenshot_2026-08-22_at_9.02.22_PM_1787446970323.png)
+![Parcel-level map view](attached_assets/Screenshot_2026-08-28_at_1.49.55_PM_1787939410454.png)
 
 ## What it does
 
